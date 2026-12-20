@@ -8,6 +8,7 @@ import {
   createRetryRun,
   createRun,
   decideApproval,
+  decideChanges,
   lastFireBetween,
   Queues,
   redisConnection,
@@ -44,11 +45,11 @@ async function resetDb() {
   );
 }
 
-async function seedOrg(opts: { massChangeAbsolute?: number } = {}) {
+async function seedOrg(opts: { massChangeAbsolute?: number; approvalMode?: "every_change" | "automatic" } = {}) {
   const org = await owner.organisation.create({ data: { name: "Kidz Klub Test", slug: `kk-${Date.now()}` } });
   const dataKeyEnc = keyRing.newDataKey(org.id);
   await owner.organisation.update({ where: { id: org.id }, data: { dataKeyEnc } });
-  await owner.organisationSettings.create({ data: { organisationId: org.id, massChangeAbsolute: opts.massChangeAbsolute ?? 25 } });
+  await owner.organisationSettings.create({ data: { organisationId: org.id, massChangeAbsolute: opts.massChangeAbsolute ?? 25, approvalMode: opts.approvalMode ?? "automatic" } });
   await owner.sourceConnection.create({
     data: { organisationId: org.id, kind: "charitysuite", clientId: "cs-client", secretEnc: keyRing.encrypt(org.id, dataKeyEnc, "cs-secret"), writeEnabled: true },
   });
@@ -240,6 +241,91 @@ describe("full sync against CharitySuite and Microsoft 365 fakes", () => {
     const r = await runRetry(deps, orgId, retry.id);
     expect(r.status).toBe("completed");
     expect(s.groups[0]!.members).toHaveLength(2);
+  });
+});
+
+describe("approval for every change (the default)", () => {
+  beforeEach(async () => {
+    await owner.organisationSettings.update({ where: { organisationId: orgId }, data: { approvalMode: "every_change" } });
+  });
+
+  it("new organisations ask before every change by default", async () => {
+    const org = await owner.organisation.create({ data: { name: "Default", slug: `d-${Date.now()}` } });
+    const st = await owner.organisationSettings.create({ data: { organisationId: org.id } });
+    expect(st.approvalMode).toBe("every_change");
+  });
+
+  it("holds every change and touches nothing until approved", async () => {
+    const { run, outcome, items } = await sync();
+    expect(outcome.status).toBe("awaiting_approval");
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((i) => i.status === "held")).toBe(true);
+    expect(s.users.find((u) => u.userPrincipalName === "ann.lee@kidzklub.test")).toBeUndefined();
+    const approval = await owner.approval.findFirstOrThrow({ where: { runId: run.id } });
+    expect(approval.kind).toBe("every_change");
+  });
+
+  it("applies only the approved changes and skips the rejected ones", async () => {
+    const { run, items } = await sync();
+    const create = items.find((i) => i.op === "create_user" && JSON.stringify(i.target).includes("ann"))!;
+    const others = items.filter((i) => i.id !== create.id);
+    await decideChanges(app, orgId, run.id, { itemIds: [create.id], approve: true, decidedBy: "user-1" });
+    let resumed = await resumeRun(deps, orgId, run.id);
+    expect(resumed.status).toBe("awaiting_approval");
+    expect(s.users.some((u) => u.userPrincipalName === "ann.lee@kidzklub.test")).toBe(true);
+
+    await decideChanges(app, orgId, run.id, { approve: false, decidedBy: "user-1" });
+    resumed = await resumeRun(deps, orgId, run.id);
+    expect(resumed.status).toBe("completed");
+    const after = await owner.changeItem.findMany({ where: { runId: run.id } });
+    expect(after.find((i) => i.id === create.id)!.status).toBe("applied");
+    expect(after.filter((i) => others.some((o) => o.id === i.id)).every((i) => i.status === "skipped" && i.error === "Rejected by an administrator.")).toBe(true);
+    const approval = await owner.approval.findFirstOrThrow({ where: { runId: run.id } });
+    expect(approval.status).toBe("approved");
+    const audit = await owner.auditEvent.findMany({ where: { action: { in: ["change.approved", "change.rejected"] } } });
+    expect(audit.map((a) => a.action).sort()).toEqual(["change.approved", "change.rejected"]);
+  });
+
+  it("approve all applies the whole run", async () => {
+    const { run } = await sync();
+    await decideChanges(app, orgId, run.id, { approve: true, decidedBy: "user-1" });
+    const resumed = await resumeRun(deps, orgId, run.id);
+    expect(resumed.status).toBe("completed");
+    expect(s.users.some((u) => u.userPrincipalName === "ann.lee@kidzklub.test")).toBe(true);
+    const again = await sync();
+    expect(again.items).toHaveLength(0);
+    expect(again.outcome.status).toBe("completed");
+  });
+
+  it("refuses to decide a change twice or one from another run", async () => {
+    const { run, items } = await sync();
+    await decideChanges(app, orgId, run.id, { itemIds: [items[0]!.id], approve: false, decidedBy: "user-1" });
+    await expect(decideChanges(app, orgId, run.id, { itemIds: [items[0]!.id], approve: true, decidedBy: "user-1" })).rejects.toThrow(/already been decided/);
+  });
+
+  it("a newer sync replaces changes still waiting on an older run", async () => {
+    const first = await sync();
+    const second = await sync();
+    expect(second.outcome.status).toBe("awaiting_approval");
+    const old = await owner.syncRun.findUniqueOrThrow({ where: { id: first.run.id } });
+    expect(old.status).toBe("completed");
+    const oldItems = await owner.changeItem.findMany({ where: { runId: first.run.id } });
+    expect(oldItems.every((i) => i.status === "skipped")).toBe(true);
+    const oldApproval = await owner.approval.findFirstOrThrow({ where: { runId: first.run.id } });
+    expect(oldApproval.status).toBe("expired");
+  });
+
+  it("dry runs never wait for approval", async () => {
+    const { outcome, items } = await sync(true);
+    expect(outcome.status).toBe("completed");
+    expect(items.every((i) => i.status === "planned")).toBe(true);
+  });
+
+  it("switching to automatic applies changes straight away", async () => {
+    await owner.organisationSettings.update({ where: { organisationId: orgId }, data: { approvalMode: "automatic" } });
+    const { outcome } = await sync();
+    expect(outcome.status).toBe("completed");
+    expect(s.users.some((u) => u.userPrincipalName === "ann.lee@kidzklub.test")).toBe(true);
   });
 });
 

@@ -8,7 +8,7 @@ import { AuditService } from "../audit/audit.service";
 import { OrgAccessGuard } from "../auth/org-access.guard";
 import { RequirePermission } from "../auth/require-permission.decorator";
 import { SessionGuard } from "../auth/session.guard";
-import { parse } from "../common/validate";
+import { parse, requirePermission } from "../common/validate";
 import { PrismaService } from "../prisma/prisma.service";
 
 const authority = z.enum(["source", "cloud", "platform"]);
@@ -16,6 +16,7 @@ const SettingsBody = z
   .object({
     attributeAuthority: z.object({ firstName: authority, lastName: authority, displayName: authority, photo: authority, username: authority, aliases: authority, licences: authority }).partial().strict(),
     syncSchedule: z.array(z.string().max(60)).min(0).max(6),
+    approvalMode: z.enum(["every_change", "automatic"]),
     massChangePercent: z.number().int().min(1).max(100),
     massChangeAbsolute: z.number().int().min(1).max(10000),
     offboardingAction: z.enum(["disable", "remove_access"]),
@@ -61,6 +62,9 @@ export class SettingsController {
   @RequirePermission("organisation.update")
   async update(@Param("orgId") orgId: string, @Body() body: unknown, @Req() req: Request) {
     const b = parse(SettingsBody, body);
+    // Turning approvals off (or on) is a safety change: it needs the approvals
+    // permission too, with a recent sign-in.
+    if (b.approvalMode) requirePermission(req, "approvals.decide");
     if (b.syncSchedule) {
       const bad = b.syncSchedule.filter((c) => !validateCron(c));
       if (bad.length) throw new BadRequestException(`These schedules aren't valid (or run more often than every 30 minutes): ${bad.join(", ")}`);

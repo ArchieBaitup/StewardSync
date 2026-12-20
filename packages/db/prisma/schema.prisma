@@ -184,6 +184,9 @@ model OrganisationSettings {
   emailWriteBack       Boolean      @default(true) @map("email_write_back")
   photoSync            Boolean      @default(true) @map("photo_sync")
   childrenEnabled      Boolean      @default(false) @map("children_enabled")
+  /// "every_change": each planned change waits for an administrator.
+  /// "automatic": changes apply straight away (safety gates still hold).
+  approvalMode         String       @default("every_change") @map("approval_mode")
   retention            Json         @default("{}")
   notifyEmails         String[]     @default([]) @map("notify_emails")
   updatedAt            DateTime     @updatedAt @map("updated_at") @db.Timestamptz

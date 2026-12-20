@@ -198,6 +198,38 @@ describe("product API", () => {
     expect(policy.body.example).toBe("mary-jane.oneill@kk.test");
   });
 
+  it("asks for approval before each change unless switched to automatic", async () => {
+    const st = await as(admin).get("/settings").expect(200);
+    expect(st.body.settings.approvalMode).toBe("every_change");
+    await as(helpdesk).patch("/settings", { approvalMode: "automatic" }).expect(403);
+    const stale = await makeUser(owner, "stale-admin", { authAgeSeconds: 3600 });
+    await owner.roleAssignment.create({ data: { organisationId: org.id, portalUserId: stale.user.id, role: "organisation_admin" } });
+    const stepUp = await as(stale).patch("/settings", { approvalMode: "automatic" }).expect(403);
+    expect(stepUp.body.code).toBe("step_up_required");
+    const off = await as(admin).patch("/settings", { approvalMode: "automatic" }).expect(200);
+    expect(off.body.approvalMode).toBe("automatic");
+    await as(admin).patch("/settings", { approvalMode: "sometimes" }).expect(400);
+
+    const run = await owner.syncRun.create({ data: { organisationId: org.id, kind: "sync", trigger: "manual", status: "awaiting_approval" } });
+    const base = { organisationId: org.id, runId: run.id, provider: "m365", personId, target: {}, destructive: false, status: "held" as const };
+    const a = await owner.changeItem.create({ data: { ...base, seq: 0, op: "create_user", reason: "Volunteer tag", idempotencyKey: "a" } });
+    const b = await owner.changeItem.create({ data: { ...base, seq: 1, op: "add_group_member", reason: "Volunteer tag", idempotencyKey: "b" } });
+    await owner.approval.create({ data: { organisationId: org.id, runId: run.id, kind: "every_change", summary: {} } });
+
+    await as(helpdesk).post(`/runs/${run.id}/changes/decide`, { all: true, approve: true }).expect(403);
+    await as(admin).post(`/runs/${run.id}/changes/decide`, { approve: true }).expect(400);
+    const one = await as(admin).post(`/runs/${run.id}/changes/decide`, { itemIds: [a.id], approve: true }).expect(201);
+    expect(one.body).toMatchObject({ decided: 1, remaining: 1 });
+    await as(admin).post(`/runs/${run.id}/changes/decide`, { itemIds: [a.id], approve: false }).expect(409);
+    const rest = await as(admin).post(`/runs/${run.id}/changes/decide`, { all: true, approve: false }).expect(201);
+    expect(rest.body).toMatchObject({ decided: 1, remaining: 0 });
+    expect((await owner.changeItem.findUniqueOrThrow({ where: { id: a.id } })).status).toBe("planned");
+    expect((await owner.changeItem.findUniqueOrThrow({ where: { id: b.id } })).status).toBe("skipped");
+    expect((await owner.approval.findFirstOrThrow({ where: { runId: run.id } })).status).toBe("approved");
+    const jobs = await queues.runs.getJobs(["waiting", "prioritized", "delayed"]);
+    expect(jobs.filter((j) => j.data.type === "resume" && j.data.runId === run.id)).toHaveLength(2);
+  });
+
   it("starts one manual sync at a time", async () => {
     const r = await as(admin).post("/runs", { dryRun: true }).expect(201);
     expect(await queues.runs.getJob(`sync-${r.body.runId}`)).toBeTruthy();

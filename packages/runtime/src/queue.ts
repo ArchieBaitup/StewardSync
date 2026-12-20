@@ -29,7 +29,10 @@ export class Queues {
 
   /** Queue a run. Actions jump the queue so portal buttons feel immediate. */
   enqueueRun(job: RunJob) {
-    return this.runs.add(job.type, job, { jobId: `${job.type}-${job.runId}`, priority: job.type === "sync" ? 10 : 1 });
+    // A run can be resumed many times (one per approval decision), so resume
+    // jobs get their own ids; the per-organisation lock keeps them in order.
+    const jobId = job.type === "resume" ? `resume-${job.runId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` : `${job.type}-${job.runId}`;
+    return this.runs.add(job.type, job, { jobId, priority: job.type === "sync" ? 10 : 1 });
   }
 
   /** Run a PowerShell job on the pwsh worker and wait for its result. */

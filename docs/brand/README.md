@@ -79,6 +79,7 @@ Plain British English, written like a helpful colleague.
 - Say what happened and what to do next: "The logo must be 256 KB or smaller."
 - Name the thing, not the system: "Disable Ann's account", not "Execute disable_user".
 - Reassure with facts, not adjectives: "Nothing is ever deleted."
+- Put the administrator in control rather than warning them off: "Review each change before it happens, or let it run on its own", not "never does anything behind your back".
 - No exclamation marks, no jargon such as "provisioning" in the portal, no blame.
 
 ## Organisation branding

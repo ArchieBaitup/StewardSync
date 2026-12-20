@@ -1,5 +1,5 @@
 import { Body, ConflictException, Controller, Get, NotFoundException, Param, Post, Query, Req, UseGuards } from "@nestjs/common";
-import { createRetryRun, createRun, decideApproval } from "@stewardsync/runtime";
+import { createRetryRun, createRun, decideApproval, decideChanges } from "@stewardsync/runtime";
 import type { Request } from "express";
 import { z } from "zod";
 import { AuditService } from "../audit/audit.service";
@@ -94,5 +94,22 @@ export class SyncController {
     const r = await decideApproval(this.prisma.client, orgId, approvalId, req.principal!.userId, b.approve);
     if (r.resume && r.runId) await this.runtime.enqueue({ organisationId: orgId, runId: r.runId, type: "resume" });
     return { ok: true, resumed: r.resume };
+  }
+
+  /** Approve or reject held changes one by one, a selection, or all at once. */
+  @Post("runs/:runId/changes/decide")
+  @RequirePermission("approvals.decide")
+  async decideItems(@Param("orgId") orgId: string, @Param("runId") runId: string, @Body() body: unknown, @Req() req: Request) {
+    if (!UUID.test(runId)) throw new NotFoundException();
+    const b = parse(
+      z
+        .object({ itemIds: z.array(z.string().regex(UUID)).min(1).max(500).optional(), all: z.literal(true).optional(), approve: z.boolean() })
+        .strict()
+        .refine((x) => !!x.itemIds !== !!x.all, "Send either itemIds or all: true."),
+      body,
+    );
+    const r = await decideChanges(this.prisma.client, orgId, runId, { itemIds: b.itemIds ?? null, approve: b.approve, decidedBy: req.principal!.userId });
+    await this.runtime.enqueue({ organisationId: orgId, runId, type: "resume" });
+    return { ok: true, decided: r.decided, remaining: r.remaining };
   }
 }

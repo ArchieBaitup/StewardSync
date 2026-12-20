@@ -64,11 +64,11 @@ From the brief, section 2:
 | D6 | SSO is a readiness report, not automation. | ChurchSuite SSO is enabled per user in its UI, with no API. | 2026-12-20 |
 | D7 | Postgres RLS for tenant isolation. | Defence in depth beyond app-layer filters. | 2026-12-20 |
 | D8 | Portal login via OIDC only (Entra, Google, ChurchSuite or CharitySuite users). | No password storage, and MFA comes from the identity provider. | 2026-12-20 |
-
 | D9 | Brand: StewardSync green `#0F5C4D` with amber `#F2A541`, Manrope and Inter, automatic dark mode ([docs/brand](docs/brand/README.md)). | Archie asked for a modern brand package. | 2026-12-20 |
 | D10 | Organisations can set a display name, an accent colour (auto-adjusted for AA contrast in both themes) and a raster logo (PNG, JPEG or WebP ≤256 KB, no SVG). "Powered by StewardSync" always shows. | Archie asked for custom branding; the limits keep it readable and safe. | 2026-12-20 |
+| D11 | **Approval mode.** By default ("ask before each change") every real sync holds all its planned changes; an administrator approves or rejects them one by one, a selection or all at once. Switched off ("automatic"), syncs apply changes straight away and only the mass-change and rule-level gates hold anything. Changing the mode needs `approvals.decide` and a recent sign-in. A newer sync replaces changes still waiting on an older one. | Archie asked for an approval step that can be turned off for full automation. | 2026-12-20 |
 
-Decisions D1 to D8 were **agreed by Archie on 2026-12-20**, with D5 amended. D9 and D10 follow Archie's branding request the same day.
+Decisions D1 to D8 were **agreed by Archie on 2026-12-20**, with D5 amended. D9 and D10 follow Archie's branding request the same day, and D11 Archie's approval-mode request.
 
 ## 6. Implementation status
 
@@ -88,4 +88,4 @@ As of 20 December 2026, the whole product is built on branch `claude/project-thr
 | Portal | Next.js: dashboard, people, matching centre, tags and groups, rules editor, sync centre, credentials, integrations (including SSO readiness), settings, members and access, audit log, platform console |
 | Operations | Docker Compose with Caddy HTTPS, encrypted backups with a tested restore, operator CLIs (`create-organisation`, `platform-owner`, `delete-organisation`, `seed:demo`), CI |
 | Compliance | Draft UK GDPR set in `docs/compliance` (needs legal review); setup guides in `docs/setup` |
-| Tests | 121 passing: core 13, integrations 12, engine 22, runtime 19, PowerShell worker 3, API 52 (integration tests against real Postgres and Redis) |
+| Tests | 130 passing: core 13, integrations 12, engine 22, runtime 27, PowerShell worker 3, API 53 (integration tests against real Postgres and Redis) |

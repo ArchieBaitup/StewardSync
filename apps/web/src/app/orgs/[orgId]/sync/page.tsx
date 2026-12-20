@@ -38,18 +38,18 @@ export default function SyncCentre() {
       {start.error ? <Alert>{start.error}</Alert> : null}
       {approvals.data?.length ? (
         <Card className="border-warn/40">
-          <CardHeader title="Waiting for approval" description="StewardSync paused these removals because they were unusually large or a rule asked for approval." />
+          <CardHeader title="Waiting for approval" description="Nothing in these syncs has happened yet. Approve or reject everything here, or open a sync to choose change by change." />
           <CardBody className="space-y-4">
             {decide.error ? <Alert>{decide.error}</Alert> : null}
             {approvals.data.map((a) => (
               <div key={a.id} className="rounded-md border border-line p-4 text-sm">
-                <p className="font-medium">{a.summary.reason}</p>
+                <p className="font-medium">{a.kind === "every_change" ? "A sync is ready for review" : a.summary.reason}</p>
                 <p className="mt-1 text-muted">{a.summary.items ?? 0} change(s){a.summary.people ? ` for ${a.summary.people} people` : ""} · requested {ago(a.requestedAt)}</p>
                 {a.summary.sample?.length ? <ul className="mt-2 list-disc pl-5 text-muted">{a.summary.sample.slice(0, 8).map((s, i) => <li key={i}>{s}</li>)}</ul> : null}
                 <div className="mt-3 flex gap-2">
-                  {a.runId ? <Link className="text-brand hover:underline" href={`/orgs/${org.id}/sync/${a.runId}?status=held`}>Review every change</Link> : null}
+                  {a.runId ? <Link className="text-brand hover:underline" href={`/orgs/${org.id}/sync/${a.runId}?status=held`}>{a.kind === "every_change" ? "Review and choose" : "Review every change"}</Link> : null}
                   <span className="flex-1" />
-                  {can("approvals.decide") ? <><Button size="sm" onClick={() => decide.run(a.id, false)}>Reject</Button><Button size="sm" variant="primary" onClick={() => decide.run(a.id, true)}>Approve and apply</Button></> : <span className="text-muted">An administrator needs to approve this.</span>}
+                  {can("approvals.decide") ? <><Button size="sm" onClick={() => decide.run(a.id, false)}>{a.kind === "every_change" ? "Reject all" : "Reject"}</Button><Button size="sm" variant="primary" onClick={() => decide.run(a.id, true)}>{a.kind === "every_change" ? "Approve all" : "Approve and apply"}</Button></> : <span className="text-muted">An administrator needs to approve this.</span>}
                 </div>
               </div>
             ))}

@@ -77,7 +77,7 @@ managed_resource(id, org, kind[membership|licence|alias|account|calendar|photo],
 
 sync_run(id, org, scope, trigger[schedule|manual|portal], status, dry_run, stats jsonb, started_at, finished_at)
 change_plan_item(id, org, run_id, op, target, before jsonb, after jsonb, reason, status, error, requires_approval)
-approval(id, org, run_id, kind[mass_change|rename|high_risk], requested_at, decided_by, decision)
+approval(id, org, run_id, kind[every_change|mass_change|rename|high_risk], requested_at, decided_by, decision)
 
 portal_user(id, org?, idp, subject, email, status)    -- org null = platform staff
 role_assignment(id, org, portal_user_id, role, scope jsonb)  -- scope e.g. group ids for Group Manager
@@ -145,6 +145,7 @@ Provider modules implement one interface (`listUsers`, `getUser`, `createUser`, 
 - **Plan and execute.** Every change is a `change_item` with its owner (`rule`, `mapping` or `manual`) and an idempotency key.
   - Safety gates: an incomplete source drops all destructive items, a fall of half or more in eligible people (from at least 10) holds the run, and more removals than the mass-change threshold hold it.
   - A held run waits in `awaiting_approval`. Approving it resumes the run, and rejecting it cancels the destructive part.
+  - **Approval mode** (`organisation_settings.approval_mode`, D11). `every_change` (the default) holds every item of a real sync behind one `every_change` approval. `decideChanges` (`POST /orgs/:id/runs/:runId/changes/decide` with `itemIds` or `all: true`) moves items to `planned` or `skipped` and queues a resume; the run stays `awaiting_approval` until nothing is held, then its approval closes. Approving the run's approval in the sync centre releases everything at once. `automatic` behaves as before: only mass-change and rule-level gates hold. Dry runs never wait. When a new real sync starts, older runs still waiting are closed and their undecided items skipped, because the new plan supersedes them. Resume jobs get unique ids so a run can be resumed after each decision; the per-organisation lock keeps them in order.
   - Failed items can be retried as a new run.
 - **Admin choices stick.** An admin's manual disable writes `admin_hold` to the account ledger, so rules don't re-enable the account. An admin unlink is remembered, and matching won't re-link that pair.
 - **Exchange app-only auth** needs the tenant's `.onmicrosoft.com` domain. It's captured from Graph (`verifiedDomains.isInitial`) at connection test and passed with every PowerShell job.

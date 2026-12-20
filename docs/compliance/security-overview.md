@@ -22,6 +22,7 @@ This is written for a customer's trustees and IT contacts. It describes the cont
 
 ## Safe automation
 - **Dry run.** Every change is planned first, and any run can be a dry run.
+- **Approval before each change (default).** A sync lists its planned changes and waits until an administrator approves or rejects them, one by one or all at once. Organisations can switch this off for fully automatic syncs; that switch needs an administrator who signed in within the last 15 minutes, and is audited.
 - **Mass-change protection.** If a run would remove access from more people than the threshold, or the eligible population suddenly halves, it stops for approval.
 - **Incomplete-data protection.** If the source system returns an error or partial data, all removals are dropped from that run.
 - **Never rename, never delete.** Existing usernames and addresses are kept. Leavers are disabled, never deleted. Accounts StewardSync didn't create, or that an admin changed by hand, are recorded as manual and aren't touched by rules.

@@ -22,6 +22,7 @@ interface Settings {
   emailWriteBack: boolean;
   photoSync: boolean;
   childrenEnabled: boolean;
+  approvalMode: "every_change" | "automatic";
   notifyEmails: string[];
   retention: { runDays?: number; auditDays?: number };
 }
@@ -59,8 +60,23 @@ export default function SettingsPage() {
     if (d.data) setS(d.data.settings);
   }, [d.data]);
   const save = useAction(async () => {
-    const { notifyEmails, ...rest } = s!;
-    await api(`/orgs/${org.id}/settings`, { method: "PATCH", body: { ...rest, notifyEmails: notifyEmails.filter(Boolean) } });
+    const v = s!;
+    const body: Record<string, unknown> = {
+      attributeAuthority: v.attributeAuthority,
+      syncSchedule: v.syncSchedule,
+      massChangePercent: v.massChangePercent,
+      massChangeAbsolute: v.massChangeAbsolute,
+      offboardingAction: v.offboardingAction,
+      offboardingGraceDays: v.offboardingGraceDays,
+      emailWriteBack: v.emailWriteBack,
+      photoSync: v.photoSync,
+      childrenEnabled: v.childrenEnabled,
+      notifyEmails: v.notifyEmails.filter(Boolean),
+      retention: v.retention,
+    };
+    // Only send the approval mode when it changed: it needs a recent sign-in.
+    if (v.approvalMode !== d.data!.settings.approvalMode) body.approvalMode = v.approvalMode;
+    await api(`/orgs/${org.id}/settings`, { method: "PATCH", body });
     setSaved(true);
     d.reload();
   });
@@ -74,6 +90,19 @@ export default function SettingsPage() {
       <PageHeader title="Settings" description="How StewardSync behaves for this organisation. Times are UK time." />
       <BrandingCard />
       <fieldset disabled={!edit} className="space-y-6">
+        <Card>
+          <CardHeader title="Approvals" description="Choose whether an administrator reviews changes before they reach Microsoft 365, Google Workspace or the source system." />
+          <CardBody className="space-y-3">
+            <Checkbox
+              label="Ask for approval before each change"
+              hint="Every sync lists what it wants to do and waits. Approve changes one by one, a selection, or all at once. Turn this off to let syncs apply changes automatically."
+              checked={s.approvalMode === "every_change"}
+              disabled={!can("approvals.decide")}
+              onChange={(e) => upd({ approvalMode: e.target.checked ? "every_change" : "automatic" })}
+            />
+            {s.approvalMode === "automatic" ? <Alert tone="warn">Fully automatic. Changes apply as soon as a sync runs. The safety limits below still stop large removals for review.</Alert> : null}
+          </CardBody>
+        </Card>
         <Card>
           <CardHeader title="Schedule" description="Automatic syncs. You can also sync at any time from the sync centre." />
           <CardBody className="space-y-3">

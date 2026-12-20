@@ -106,10 +106,14 @@ export async function runSync(deps: SyncDeps, organisationId: string, runId: str
     const plan = planChanges(input);
     warnings.push(...plan.warnings);
 
-    // 4. Persist the plan and gates.
-    const heldCount = await t((tx) => persistPlan(tx, organisationId, runId, plan, run.dryRun), 120_000);
+    // 4. Persist the plan and gates. In "every_change" mode nothing applies
+    // until an administrator approves it; older runs still waiting are replaced.
+    const settings = await t((tx) => tx.organisationSettings.findUnique({ where: { organisationId } }));
+    const everyChange = (settings?.approvalMode ?? "every_change") === "every_change";
+    if (!run.dryRun) await t((tx) => supersedeWaitingRuns(tx, organisationId, runId), 120_000);
+    const heldCount = await t((tx) => persistPlan(tx, organisationId, runId, plan, run.dryRun, everyChange), 120_000);
 
-    const baseStats = { ...plan.stats, source: sourceStats, clouds: cloudStats, held: heldCount, heldReason: plan.heldReason, warnings };
+    const baseStats = { ...plan.stats, source: sourceStats, clouds: cloudStats, held: heldCount, heldReason: everyChange && heldCount > 0 ? "Approval is required for every change." : plan.heldReason, approvalMode: everyChange ? "every_change" : "automatic", warnings };
     if (run.dryRun) {
       return await finish(t, runId, "completed", { ...baseStats, dryRun: true }, null, warnings);
     }
@@ -132,13 +136,13 @@ export async function runSync(deps: SyncDeps, organisationId: string, runId: str
   }
 }
 
-async function persistPlan(tx: TenantTx, organisationId: string, runId: string, plan: PlanResult, dryRun: boolean): Promise<number> {
+async function persistPlan(tx: TenantTx, organisationId: string, runId: string, plan: PlanResult, dryRun: boolean, everyChange: boolean): Promise<number> {
   let held = 0;
   const highRisk: { seq: number; op: string; reason: string; personId: string | null }[] = [];
   const data = plan.changes.map((c, i) => {
-    const isHeld = !dryRun && ((plan.held && c.destructive) || c.requiresApproval === true);
+    const isHeld = !dryRun && (everyChange || (plan.held && c.destructive) || c.requiresApproval === true);
     if (isHeld) held++;
-    if (!dryRun && c.requiresApproval) highRisk.push({ seq: i, op: c.op, reason: c.reason, personId: c.personId });
+    if (!dryRun && !everyChange && c.requiresApproval) highRisk.push({ seq: i, op: c.op, reason: c.reason, personId: c.personId });
     return {
       organisationId,
       runId,
@@ -154,6 +158,27 @@ async function persistPlan(tx: TenantTx, organisationId: string, runId: string, 
     };
   });
   for (let i = 0; i < data.length; i += 500) await tx.changeItem.createMany({ data: data.slice(i, i + 500) });
+
+  if (!dryRun && everyChange) {
+    // One gate for the whole run; administrators decide item by item or all at once.
+    if (data.length) {
+      await tx.approval.create({
+        data: {
+          organisationId,
+          runId,
+          kind: "every_change",
+          summary: {
+            reason: "Approval is required for every change.",
+            items: data.length,
+            destructive: plan.changes.filter((c) => c.destructive).length,
+            massChange: plan.held ? plan.heldReason : null,
+            sample: plan.changes.slice(0, 20).map((c) => c.reason),
+          },
+        },
+      });
+    }
+    return held;
+  }
 
   if (!dryRun && plan.held) {
     const destructive = plan.changes.filter((c) => c.destructive);
@@ -227,10 +252,11 @@ export async function decideApproval(prisma: PrismaClient, organisationId: strin
         const approvals = await tx.approval.findMany({ where: { runId: a.runId } });
         const massOk = approvals.filter((x) => x.kind === "mass_change").every((x) => x.status === "approved");
         const riskOk = approvals.filter((x) => x.kind === "high_risk").every((x) => x.status === "approved");
+        const allOk = approvals.filter((x) => x.kind === "every_change").every((x) => x.status === "approved");
         const held = await tx.changeItem.findMany({ where: { runId: a.runId, status: "held" } });
         for (const item of held) {
           // An item is released only if every gate that could have held it was approved.
-          const ok = (item.destructive ? massOk : true) && riskOk;
+          const ok = (item.destructive ? massOk : true) && riskOk && allOk;
           await tx.changeItem.update({ where: { id: item.id }, data: ok ? { status: "planned" } : { status: "skipped", error: "Not approved." } });
         }
       }
@@ -250,6 +276,86 @@ export async function resumeRun(deps: SyncDeps, organisationId: string, runId: s
   const result = await executeRun(deps, organisationId, runId);
   const prev = (run.stats ?? {}) as Record<string, number>;
   const failed = (prev.failed ?? 0) + result.failed;
-  const stats = { ...prev, applied: (prev.applied ?? 0) + result.applied, failed, skipped: (prev.skipped ?? 0) + result.skipped, held: 0 };
+  const stillHeld = await t((tx) => tx.changeItem.count({ where: { runId, status: "held" } }));
+  const skipped = await t((tx) => tx.changeItem.count({ where: { runId, status: "skipped" } }));
+  const stats = { ...prev, applied: (prev.applied ?? 0) + result.applied, failed, skipped, held: stillHeld };
+  if (stillHeld > 0) return finish(t, runId, "awaiting_approval", stats, null, []);
   return finish(t, runId, failed > 0 ? "partial" : "completed", stats, null, []);
+}
+
+export interface ChangeDecision {
+  /** Item ids to decide. Omit (or null) to decide every held item in the run. */
+  itemIds?: string[] | null;
+  approve: boolean;
+  decidedBy: string;
+}
+
+/**
+ * Approve or reject individual held changes in a run (approval mode
+ * "every_change", but works for any held item). Approved items become planned
+ * and are applied by `resumeRun`; rejected items are skipped. When nothing is
+ * left held, the run's open approvals close.
+ */
+export async function decideChanges(prisma: PrismaClient, organisationId: string, runId: string, d: ChangeDecision) {
+  return withTenant(prisma, organisationId, async (tx) => {
+    const run = await tx.syncRun.findUnique({ where: { id: runId } });
+    if (!run) throw new IntegrationError("Sync run not found.", "not_found");
+    if (run.status !== "awaiting_approval") throw new IntegrationError("This run isn't waiting for approval.", "conflict");
+    const where = { runId, status: "held" as const, ...(d.itemIds ? { id: { in: d.itemIds } } : {}) };
+    const items = await tx.changeItem.findMany({ where, select: { id: true, op: true, reason: true, personId: true } });
+    if (d.itemIds && items.length !== new Set(d.itemIds).size) throw new IntegrationError("Some of those changes have already been decided, or aren't part of this run.", "conflict");
+    if (!items.length) throw new IntegrationError("There are no changes waiting for a decision.", "conflict");
+    const ids = items.map((i) => i.id);
+    await tx.changeItem.updateMany({
+      where: { id: { in: ids } },
+      data: d.approve ? { status: "planned" } : { status: "skipped", error: "Rejected by an administrator." },
+    });
+    await tx.auditEvent.create({
+      data: {
+        organisationId,
+        actorType: "portal_user",
+        actorId: d.decidedBy,
+        action: d.approve ? "change.approved" : "change.rejected",
+        result: "success",
+        targetType: "sync_run",
+        targetId: runId,
+        detail: { count: ids.length, all: !d.itemIds, sample: items.slice(0, 20).map((i) => ({ id: i.id, op: i.op, reason: i.reason })) },
+      },
+    });
+    const remaining = await tx.changeItem.count({ where: { runId, status: "held" } });
+    if (remaining === 0) {
+      const anyApproved = (await tx.changeItem.count({ where: { runId, status: { in: ["planned", "applied", "failed"] } } })) > 0;
+      await tx.approval.updateMany({
+        where: { runId, status: "pending" },
+        data: { status: anyApproved ? "approved" : "rejected", decidedBy: d.decidedBy, decidedAt: new Date() },
+      });
+    }
+    return { runId, decided: ids.length, remaining, resume: true };
+  });
+}
+
+/**
+ * A new real sync re-plans everything, so changes still waiting on an older
+ * run are dropped rather than applied out of date.
+ */
+async function supersedeWaitingRuns(tx: TenantTx, organisationId: string, runId: string) {
+  const waiting = await tx.syncRun.findMany({ where: { status: "awaiting_approval", kind: "sync", id: { not: runId } }, select: { id: true, stats: true } });
+  for (const w of waiting) {
+    const skipped = await tx.changeItem.updateMany({
+      where: { runId: w.id, status: "held" },
+      data: { status: "skipped", error: "Replaced by a newer sync, which planned these changes again." },
+    });
+    await tx.approval.updateMany({ where: { runId: w.id, status: "pending" }, data: { status: "expired", decidedAt: new Date() } });
+    const planned = await tx.changeItem.count({ where: { runId: w.id, status: "planned" } });
+    const failed = await tx.changeItem.count({ where: { runId: w.id, status: "failed" } });
+    // Approved but not yet applied items are dropped too: the newer run planned them afresh.
+    if (planned) await tx.changeItem.updateMany({ where: { runId: w.id, status: "planned" }, data: { status: "skipped", error: "Replaced by a newer sync, which planned these changes again." } });
+    await tx.syncRun.update({
+      where: { id: w.id },
+      data: { status: failed ? "partial" : "completed", finishedAt: new Date(), stats: { ...((w.stats ?? {}) as Record<string, unknown>), held: 0, superseded: skipped.count + planned, supersededBy: runId } as Prisma.InputJsonValue },
+    });
+    await tx.auditEvent.create({
+      data: { organisationId, actorType: "system", actorId: `run:${runId}`, action: "sync.superseded", result: "success", targetType: "sync_run", targetId: w.id, detail: { skipped: skipped.count + planned, by: runId } },
+    });
+  }
 }

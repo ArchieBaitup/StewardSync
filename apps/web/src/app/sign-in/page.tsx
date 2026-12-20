@@ -29,7 +29,7 @@ function SignIn() {
         </div>
         <div className="relative max-w-md">
           <p className="font-display text-[44px] font-extrabold leading-[1.05] tracking-tight">The right access for every volunteer. Automatically.</p>
-          <p className="mt-4 text-base leading-relaxed text-white/75">StewardSync keeps Microsoft 365 and Google Workspace in step with CharitySuite and ChurchSuite, and never renames or deletes an account behind your back.</p>
+          <p className="mt-4 text-base leading-relaxed text-white/75">StewardSync keeps Microsoft 365 and Google Workspace in step with CharitySuite and ChurchSuite. Review each change before it happens, or let it run on its own.</p>
         </div>
         <p className="relative text-xs text-white/60">UK hosted · Invite-only access · Every change audited</p>
       </section>

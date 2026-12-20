@@ -189,6 +189,18 @@ describe("planning", () => {
     expect(ops(later)).toEqual(["disable_user"]);
   });
 
+  it("keeps an account an administrator disabled by hand, even while still eligible", () => {
+    const vol = person("p1", "Ann", "Lee", null, [VOL]);
+    const acct = identity("i1", "ann.lee@kk.test", { personId: "p1", accountEnabled: false, licences: ["sku-basic"] });
+    const base: ManagedEntry = { provider: "m365", kind: "account", subjectRef: "ext-i1", targetRef: "account", ownerType: "rule", ownerId: "r1", value: "admin_hold", lostEligibilityAt: null };
+    const groups = [{ provider: "m365" as const, externalId: "g-vol", name: "Volunteers", isDynamic: false, groupType: "security", memberIds: ["ext-i1"] }];
+    const held = planChanges(input({ people: [vol], identities: [acct], ledger: [base], groups }));
+    expect(ops(held)).not.toContain("enable_user");
+    expect(held.warnings.join(" ")).toContain("disabled by an administrator");
+    const normal = planChanges(input({ people: [vol], identities: [acct], ledger: [{ ...base, value: "disabled" }], groups }));
+    expect(ops(normal)).toContain("enable_user");
+  });
+
   it("does not touch accounts StewardSync doesn't manage", () => {
     const p = person("p1", "Ann", "Lee", null, []);
     const r = planChanges(input({ people: [p], identities: [identity("i1", "a@kk.test", { personId: "p1" })] }));

@@ -151,7 +151,9 @@ export function planChanges(input: PlanInput): PlanResult {
             idempotencyKey: key("manage", provider, identity.externalId),
           });
         }
-        if (!identity.accountEnabled && (acct || identity.createdByUs)) {
+        if (!identity.accountEnabled && acct?.value === "admin_hold") {
+          warnings.push(`${identity.username} was disabled by an administrator, so it stays disabled until someone re-enables it in the portal.`);
+        } else if (!identity.accountEnabled && (acct || identity.createdByUs)) {
           push({
             op: "enable_user",
             provider,

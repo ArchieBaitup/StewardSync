@@ -27,19 +27,37 @@ enum Role {
 }
 
 model Organisation {
-  id        String             @id @default(uuid()) @db.Uuid
-  name      String
-  slug      String             @unique
-  status    OrganisationStatus @default(active)
+  id         String             @id @default(uuid()) @db.Uuid
+  name       String
+  slug       String             @unique
+  status     OrganisationStatus @default(active)
   /// Per-organisation data key, encrypted with the platform master key.
-  dataKeyEnc String?           @map("data_key_enc")
-  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+  dataKeyEnc String?            @map("data_key_enc")
+  createdAt  DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
-  roleAssignments RoleAssignment[]
-  auditEvents     AuditEvent[]
-  invites         PortalInvite[]
-  settings        OrganisationSettings?
+  roleAssignments     RoleAssignment[]
+  auditEvents         AuditEvent[]
+  invites             PortalInvite[]
+  settings            OrganisationSettings?
+  usernamePolicys     UsernamePolicy[]
+  sourceConnections   SourceConnection[]
+  cloudConnections    CloudConnection[]
+  persons             Person[]
+  sourceRecords       SourceRecord[]
+  cloudIdentitys      CloudIdentity[]
+  identityLinks       IdentityLink[]
+  sourceTags          SourceTag[]
+  cloudGroups         CloudGroup[]
+  tagGroupMappings    TagGroupMapping[]
+  rules               Rule[]
+  managedResources    ManagedResource[]
+  syncRuns            SyncRun[]
+  changeItems         ChangeItem[]
+  approvals           Approval[]
+  calendarSyncs       CalendarSync[]
+  supportAccessGrants SupportAccessGrant[]
+  credentialHandovers CredentialHandover[]
 
   @@map("organisation")
 }
@@ -47,14 +65,14 @@ model Organisation {
 /// A person who signs in to the portal. Global (not tenant-scoped):
 /// one login can hold roles in several organisations.
 model PortalUser {
-  id          String   @id @default(uuid()) @db.Uuid
-  idp         String // "entra" | "google" | "churchsuite" | "charitysuite"
-  subject     String // stable subject (sub / oid) from the identity provider
-  email       String
-  displayName String   @map("display_name")
-  isPlatformOwner Boolean @default(false) @map("is_platform_owner")
-  disabled    Boolean  @default(false)
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  id              String   @id @default(uuid()) @db.Uuid
+  idp             String // "entra" | "google" | "churchsuite" | "charitysuite"
+  subject         String // stable subject (sub / oid) from the identity provider
+  email           String
+  displayName     String   @map("display_name")
+  isPlatformOwner Boolean  @default(false) @map("is_platform_owner")
+  disabled        Boolean  @default(false)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   roleAssignments RoleAssignment[]
   sessions        PortalSession[]
@@ -135,37 +153,38 @@ model PortalInvite {
 // ---------------------------------------------------------------------------
 
 model OrganisationSettings {
-  organisationId String       @id @map("organisation_id") @db.Uuid
-  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  organisationId       String       @id @map("organisation_id") @db.Uuid
+  organisation         Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   /// attribute -> "source" | "cloud" | "platform" (see PROJECT.md section 4)
-  attributeAuthority Json     @default("{}") @map("attribute_authority")
+  attributeAuthority   Json         @default("{}") @map("attribute_authority")
   /// Cron expressions in Europe/London, default twice daily.
-  syncSchedule   String[]     @default(["0 6 * * *", "0 18 * * *"]) @map("sync_schedule")
-  massChangePercent Int       @default(10) @map("mass_change_percent")
-  massChangeAbsolute Int      @default(25) @map("mass_change_absolute")
+  syncSchedule         String[]     @default(["0 6 * * *", "0 18 * * *"]) @map("sync_schedule")
+  massChangePercent    Int          @default(10) @map("mass_change_percent")
+  massChangeAbsolute   Int          @default(25) @map("mass_change_absolute")
   /// "remove_access" | "disable" (never delete)
-  offboardingAction String    @default("disable") @map("offboarding_action")
-  offboardingGraceDays Int    @default(0) @map("offboarding_grace_days")
+  offboardingAction    String       @default("disable") @map("offboarding_action")
+  offboardingGraceDays Int          @default(0) @map("offboarding_grace_days")
   /// D5: write new cloud address to the contact's main email, saving the old one as a note.
-  emailWriteBack Boolean      @default(true) @map("email_write_back")
-  photoSync      Boolean      @default(true) @map("photo_sync")
-  childrenEnabled Boolean     @default(false) @map("children_enabled")
-  retention      Json         @default("{}")
-  notifyEmails   String[]     @default([]) @map("notify_emails")
-  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+  emailWriteBack       Boolean      @default(true) @map("email_write_back")
+  photoSync            Boolean      @default(true) @map("photo_sync")
+  childrenEnabled      Boolean      @default(false) @map("children_enabled")
+  retention            Json         @default("{}")
+  notifyEmails         String[]     @default([]) @map("notify_emails")
+  updatedAt            DateTime     @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("organisation_settings")
 }
 
 model UsernamePolicy {
-  id                String   @id @default(uuid()) @db.Uuid
-  organisationId    String   @map("organisation_id") @db.Uuid
-  cloudConnectionId String   @map("cloud_connection_id") @db.Uuid
+  id                String       @id @default(uuid()) @db.Uuid
+  organisationId    String       @map("organisation_id") @db.Uuid
+  organisation      Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  cloudConnectionId String       @map("cloud_connection_id") @db.Uuid
   domain            String
   /// e.g. "{first}.{last}" ; tokens: {first} {last} {f} {l} {middle}
-  pattern           String   @default("{first}.{last}")
-  isDefault         Boolean  @default(true) @map("is_default")
-  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
+  pattern           String       @default("{first}.{last}")
+  isDefault         Boolean      @default(true) @map("is_default")
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz
 
   @@index([organisationId])
   @@map("username_policy")
@@ -195,6 +214,7 @@ enum ConnectionHealth {
 model SourceConnection {
   id             String           @id @default(uuid()) @db.Uuid
   organisationId String           @map("organisation_id") @db.Uuid
+  organisation   Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   kind           SourceKind
   clientId       String           @map("client_id")
   secretEnc      String           @map("secret_enc")
@@ -213,6 +233,7 @@ model SourceConnection {
 model CloudConnection {
   id             String           @id @default(uuid()) @db.Uuid
   organisationId String           @map("organisation_id") @db.Uuid
+  organisation   Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   kind           CloudKind
   /// Microsoft: tenant id. Google: customer id.
   tenantRef      String           @map("tenant_ref")
@@ -248,13 +269,14 @@ enum SourceRecordType {
 model Person {
   id             String       @id @default(uuid()) @db.Uuid
   organisationId String       @map("organisation_id") @db.Uuid
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   displayName    String       @map("display_name")
   status         PersonStatus @default(managed)
   statusReason   String?      @map("status_reason")
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz
 
-  sourceRecords  SourceRecord[]
+  sourceRecords   SourceRecord[]
   cloudIdentities CloudIdentity[]
 
   @@index([organisationId])
@@ -263,28 +285,29 @@ model Person {
 
 /// Minimal cache of a source record: only what matching and rules need.
 model SourceRecord {
-  id             String           @id @default(uuid()) @db.Uuid
-  organisationId String           @map("organisation_id") @db.Uuid
-  recordType     SourceRecordType @map("record_type")
-  externalId     String           @map("external_id")
-  personId       String?          @map("person_id") @db.Uuid
-  person         Person?          @relation(fields: [personId], references: [id], onDelete: SetNull)
-  firstName      String           @default("") @map("first_name")
-  lastName       String           @default("") @map("last_name")
-  email          String?
-  mobile         String?
-  tagIds         String[]         @default([]) @map("tag_ids")
-  siteIds        String[]         @default([]) @map("site_ids")
-  status         String?
+  id                String           @id @default(uuid()) @db.Uuid
+  organisationId    String           @map("organisation_id") @db.Uuid
+  organisation      Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  recordType        SourceRecordType @map("record_type")
+  externalId        String           @map("external_id")
+  personId          String?          @map("person_id") @db.Uuid
+  person            Person?          @relation(fields: [personId], references: [id], onDelete: SetNull)
+  firstName         String           @default("") @map("first_name")
+  lastName          String           @default("") @map("last_name")
+  email             String?
+  mobile            String?
+  tagIds            String[]         @default([]) @map("tag_ids")
+  siteIds           String[]         @default([]) @map("site_ids")
+  status            String?
   /// For users: the linked contact's external id.
-  contactExternalId String?       @map("contact_external_id")
-  userType       String?          @map("user_type")
-  imageUrl       String?          @map("image_url")
-  imageUploadedAt DateTime?       @map("image_uploaded_at") @db.Timestamptz
-  icalUrlEnc     String?          @map("ical_url_enc")
-  modifiedAt     DateTime?        @map("modified_at") @db.Timestamptz
-  seenAt         DateTime         @default(now()) @map("seen_at") @db.Timestamptz
-  missingSince   DateTime?        @map("missing_since") @db.Timestamptz
+  contactExternalId String?          @map("contact_external_id")
+  userType          String?          @map("user_type")
+  imageUrl          String?          @map("image_url")
+  imageUploadedAt   DateTime?        @map("image_uploaded_at") @db.Timestamptz
+  icalUrlEnc        String?          @map("ical_url_enc")
+  modifiedAt        DateTime?        @map("modified_at") @db.Timestamptz
+  seenAt            DateTime         @default(now()) @map("seen_at") @db.Timestamptz
+  missingSince      DateTime?        @map("missing_since") @db.Timestamptz
 
   @@unique([organisationId, recordType, externalId])
   @@index([organisationId, personId])
@@ -292,27 +315,28 @@ model SourceRecord {
 }
 
 model CloudIdentity {
-  id             String    @id @default(uuid()) @db.Uuid
-  organisationId String    @map("organisation_id") @db.Uuid
+  id             String       @id @default(uuid()) @db.Uuid
+  organisationId String       @map("organisation_id") @db.Uuid
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   provider       CloudKind
   /// Immutable provider id (Entra object id, Google user id).
-  externalId     String    @map("external_id")
-  personId       String?   @map("person_id") @db.Uuid
-  person         Person?   @relation(fields: [personId], references: [id], onDelete: SetNull)
+  externalId     String       @map("external_id")
+  personId       String?      @map("person_id") @db.Uuid
+  person         Person?      @relation(fields: [personId], references: [id], onDelete: SetNull)
   username       String
-  primaryEmail   String?   @map("primary_email")
-  aliases        String[]  @default([])
-  givenName      String?   @map("given_name")
+  primaryEmail   String?      @map("primary_email")
+  aliases        String[]     @default([])
+  givenName      String?      @map("given_name")
   surname        String?
-  displayName    String?   @map("display_name")
-  accountEnabled Boolean   @default(true) @map("account_enabled")
-  licences       String[]  @default([])
-  groupIds       String[]  @default([]) @map("group_ids")
-  orgUnitPath    String?   @map("org_unit_path")
-  createdByUs    Boolean   @default(false) @map("created_by_us")
-  photoHash      String?   @map("photo_hash")
-  seenAt         DateTime  @default(now()) @map("seen_at") @db.Timestamptz
-  missingSince   DateTime? @map("missing_since") @db.Timestamptz
+  displayName    String?      @map("display_name")
+  accountEnabled Boolean      @default(true) @map("account_enabled")
+  licences       String[]     @default([])
+  groupIds       String[]     @default([]) @map("group_ids")
+  orgUnitPath    String?      @map("org_unit_path")
+  createdByUs    Boolean      @default(false) @map("created_by_us")
+  photoHash      String?      @map("photo_hash")
+  seenAt         DateTime     @default(now()) @map("seen_at") @db.Timestamptz
+  missingSince   DateTime?    @map("missing_since") @db.Timestamptz
 
   @@unique([organisationId, provider, externalId])
   @@index([organisationId, personId])
@@ -337,17 +361,18 @@ enum LinkStatus {
 }
 
 model IdentityLink {
-  id              String     @id @default(uuid()) @db.Uuid
-  organisationId  String     @map("organisation_id") @db.Uuid
-  personId        String     @map("person_id") @db.Uuid
-  cloudIdentityId String     @map("cloud_identity_id") @db.Uuid
+  id              String       @id @default(uuid()) @db.Uuid
+  organisationId  String       @map("organisation_id") @db.Uuid
+  organisation    Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  personId        String       @map("person_id") @db.Uuid
+  cloudIdentityId String       @map("cloud_identity_id") @db.Uuid
   method          LinkMethod
-  confidence      Int        @default(100)
+  confidence      Int          @default(100)
   status          LinkStatus
   reason          String?
-  decidedBy       String?    @map("decided_by")
-  decidedAt       DateTime?  @map("decided_at") @db.Timestamptz
-  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  decidedBy       String?      @map("decided_by")
+  decidedAt       DateTime?    @map("decided_at") @db.Timestamptz
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz
 
   @@unique([organisationId, personId, cloudIdentityId])
   @@index([organisationId, status])
@@ -359,31 +384,33 @@ model IdentityLink {
 // ---------------------------------------------------------------------------
 
 model SourceTag {
-  id             String   @id @default(uuid()) @db.Uuid
-  organisationId String   @map("organisation_id") @db.Uuid
-  externalId     String   @map("external_id")
+  id             String       @id @default(uuid()) @db.Uuid
+  organisationId String       @map("organisation_id") @db.Uuid
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  externalId     String       @map("external_id")
   name           String
-  isSmart        Boolean  @default(false) @map("is_smart")
-  memberIds      String[] @default([]) @map("member_ids")
-  seenAt         DateTime @default(now()) @map("seen_at") @db.Timestamptz
+  isSmart        Boolean      @default(false) @map("is_smart")
+  memberIds      String[]     @default([]) @map("member_ids")
+  seenAt         DateTime     @default(now()) @map("seen_at") @db.Timestamptz
 
   @@unique([organisationId, externalId])
   @@map("source_tag")
 }
 
 model CloudGroup {
-  id             String    @id @default(uuid()) @db.Uuid
-  organisationId String    @map("organisation_id") @db.Uuid
+  id             String       @id @default(uuid()) @db.Uuid
+  organisationId String       @map("organisation_id") @db.Uuid
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   provider       CloudKind
-  externalId     String    @map("external_id")
+  externalId     String       @map("external_id")
   name           String
   email          String?
   /// security | m365 | distribution | mail_security | google
-  groupType      String    @map("group_type")
-  isDynamic      Boolean   @default(false) @map("is_dynamic")
-  memberIds      String[]  @default([]) @map("member_ids")
-  createdByUs    Boolean   @default(false) @map("created_by_us")
-  seenAt         DateTime  @default(now()) @map("seen_at") @db.Timestamptz
+  groupType      String       @map("group_type")
+  isDynamic      Boolean      @default(false) @map("is_dynamic")
+  memberIds      String[]     @default([]) @map("member_ids")
+  createdByUs    Boolean      @default(false) @map("created_by_us")
+  seenAt         DateTime     @default(now()) @map("seen_at") @db.Timestamptz
 
   @@unique([organisationId, provider, externalId])
   @@map("cloud_group")
@@ -397,17 +424,18 @@ enum SyncDirection {
 }
 
 model TagGroupMapping {
-  id             String        @id @default(uuid()) @db.Uuid
-  organisationId String        @map("organisation_id") @db.Uuid
-  sourceTagExternalId String   @map("source_tag_external_id")
-  provider       CloudKind
-  cloudGroupExternalId String? @map("cloud_group_external_id")
-  direction      SyncDirection @default(source_to_cloud)
-  createMissing  Boolean       @default(false) @map("create_missing")
-  groupName      String?       @map("group_name")
-  groupType      String?       @map("group_type")
-  enabled        Boolean       @default(true)
-  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  id                   String        @id @default(uuid()) @db.Uuid
+  organisationId       String        @map("organisation_id") @db.Uuid
+  organisation         Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  sourceTagExternalId  String        @map("source_tag_external_id")
+  provider             CloudKind
+  cloudGroupExternalId String?       @map("cloud_group_external_id")
+  direction            SyncDirection @default(source_to_cloud)
+  createMissing        Boolean       @default(false) @map("create_missing")
+  groupName            String?       @map("group_name")
+  groupType            String?       @map("group_type")
+  enabled              Boolean       @default(true)
+  createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz
 
   @@index([organisationId])
   @@map("tag_group_mapping")
@@ -418,20 +446,21 @@ model TagGroupMapping {
 // ---------------------------------------------------------------------------
 
 model Rule {
-  id             String   @id @default(uuid()) @db.Uuid
-  organisationId String   @map("organisation_id") @db.Uuid
+  id             String       @id @default(uuid()) @db.Uuid
+  organisationId String       @map("organisation_id") @db.Uuid
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   name           String
   description    String?
-  priority       Int      @default(100)
-  enabled        Boolean  @default(true)
+  priority       Int          @default(100)
+  enabled        Boolean      @default(true)
   /// { all: [Condition], none: [Condition] }
   conditions     Json
   /// [Action]
   actions        Json
-  version        Int      @default(1)
-  updatedBy      String?  @map("updated_by")
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  version        Int          @default(1)
+  updatedBy      String?      @map("updated_by")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz
 
   @@index([organisationId])
   @@map("rule")
@@ -439,17 +468,18 @@ model Rule {
 
 /// Ledger of what StewardSync owns. Removal only ever touches rows here.
 model ManagedResource {
-  id              String    @id @default(uuid()) @db.Uuid
-  organisationId  String    @map("organisation_id") @db.Uuid
-  provider        String
-  kind            String // account | membership | licence | alias | photo | source_email | source_tag
-  subjectRef      String    @map("subject_ref") // cloud identity external id or source contact id
-  targetRef       String    @map("target_ref") // group id, sku id, alias address, ...
-  ownerType       String    @map("owner_type") // rule | mapping | manual
-  ownerId         String?   @map("owner_id")
-  value           String?
-  appliedAt       DateTime  @default(now()) @map("applied_at") @db.Timestamptz
-  lostEligibilityAt DateTime? @map("lost_eligibility_at") @db.Timestamptz
+  id                String       @id @default(uuid()) @db.Uuid
+  organisationId    String       @map("organisation_id") @db.Uuid
+  organisation      Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  provider          String
+  kind              String // account | membership | licence | alias | photo | source_email | source_tag
+  subjectRef        String       @map("subject_ref") // cloud identity external id or source contact id
+  targetRef         String       @map("target_ref") // group id, sku id, alias address, ...
+  ownerType         String       @map("owner_type") // rule | mapping | manual
+  ownerId           String?      @map("owner_id")
+  value             String?
+  appliedAt         DateTime     @default(now()) @map("applied_at") @db.Timestamptz
+  lostEligibilityAt DateTime?    @map("lost_eligibility_at") @db.Timestamptz
 
   @@unique([organisationId, provider, kind, subjectRef, targetRef])
   @@map("managed_resource")
@@ -466,22 +496,23 @@ enum RunStatus {
 }
 
 model SyncRun {
-  id             String    @id @default(uuid()) @db.Uuid
-  organisationId String    @map("organisation_id") @db.Uuid
+  id             String       @id @default(uuid()) @db.Uuid
+  organisationId String       @map("organisation_id") @db.Uuid
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   /// sync | action
-  kind           String    @default("sync")
+  kind           String       @default("sync")
   trigger        String // schedule | manual | portal | retry
-  scope          Json      @default("{}")
-  dryRun         Boolean   @default(false) @map("dry_run")
-  status         RunStatus @default(queued)
-  stats          Json      @default("{}")
+  scope          Json         @default("{}")
+  dryRun         Boolean      @default(false) @map("dry_run")
+  status         RunStatus    @default(queued)
+  stats          Json         @default("{}")
   error          String?
-  requestedBy    String?   @map("requested_by")
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  startedAt      DateTime? @map("started_at") @db.Timestamptz
-  finishedAt     DateTime? @map("finished_at") @db.Timestamptz
+  requestedBy    String?      @map("requested_by")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  startedAt      DateTime?    @map("started_at") @db.Timestamptz
+  finishedAt     DateTime?    @map("finished_at") @db.Timestamptz
 
-  items          ChangeItem[]
+  items ChangeItem[]
 
   @@index([organisationId, createdAt])
   @@map("sync_run")
@@ -498,6 +529,7 @@ enum ChangeStatus {
 model ChangeItem {
   id             String       @id @default(uuid()) @db.Uuid
   organisationId String       @map("organisation_id") @db.Uuid
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   runId          String       @map("run_id") @db.Uuid
   run            SyncRun      @relation(fields: [runId], references: [id], onDelete: Cascade)
   seq            Int
@@ -517,33 +549,35 @@ model ChangeItem {
 }
 
 model Approval {
-  id             String    @id @default(uuid()) @db.Uuid
-  organisationId String    @map("organisation_id") @db.Uuid
-  runId          String?   @map("run_id") @db.Uuid
+  id             String       @id @default(uuid()) @db.Uuid
+  organisationId String       @map("organisation_id") @db.Uuid
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  runId          String?      @map("run_id") @db.Uuid
   /// mass_change | rename | high_risk
   kind           String
   summary        Json
-  status         String    @default("pending") // pending | approved | rejected | expired
-  requestedAt    DateTime  @default(now()) @map("requested_at") @db.Timestamptz
-  decidedBy      String?   @map("decided_by")
-  decidedAt      DateTime? @map("decided_at") @db.Timestamptz
+  status         String       @default("pending") // pending | approved | rejected | expired
+  requestedAt    DateTime     @default(now()) @map("requested_at") @db.Timestamptz
+  decidedBy      String?      @map("decided_by")
+  decidedAt      DateTime?    @map("decided_at") @db.Timestamptz
 
   @@index([organisationId, status])
   @@map("approval")
 }
 
 model CalendarSync {
-  id              String    @id @default(uuid()) @db.Uuid
-  organisationId  String    @map("organisation_id") @db.Uuid
-  personId        String    @map("person_id") @db.Uuid
-  provider        CloudKind
-  enabled         Boolean   @default(true)
-  calendarId      String?   @map("calendar_id")
-  lastRunAt       DateTime? @map("last_run_at") @db.Timestamptz
-  status          String    @default("pending")
-  error           String?
+  id             String       @id @default(uuid()) @db.Uuid
+  organisationId String       @map("organisation_id") @db.Uuid
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  personId       String       @map("person_id") @db.Uuid
+  provider       CloudKind
+  enabled        Boolean      @default(true)
+  calendarId     String?      @map("calendar_id")
+  lastRunAt      DateTime?    @map("last_run_at") @db.Timestamptz
+  status         String       @default("pending")
+  error          String?
   /// iCal UID(+RECURRENCE-ID) -> { id, hash }
-  eventMap        Json      @default("{}") @map("event_map")
+  eventMap       Json         @default("{}") @map("event_map")
 
   @@unique([organisationId, personId, provider])
   @@map("calendar_sync")
@@ -551,15 +585,37 @@ model CalendarSync {
 
 /// Time-limited platform support access, granted by an organisation admin.
 model SupportAccessGrant {
-  id             String    @id @default(uuid()) @db.Uuid
-  organisationId String    @map("organisation_id") @db.Uuid
-  portalUserId   String    @map("portal_user_id") @db.Uuid
+  id             String       @id @default(uuid()) @db.Uuid
+  organisationId String       @map("organisation_id") @db.Uuid
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  portalUserId   String       @map("portal_user_id") @db.Uuid
   reason         String
-  grantedBy      String    @map("granted_by")
-  expiresAt      DateTime  @map("expires_at") @db.Timestamptz
-  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  grantedBy      String       @map("granted_by")
+  expiresAt      DateTime     @map("expires_at") @db.Timestamptz
+  revokedAt      DateTime?    @map("revoked_at") @db.Timestamptz
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
 
   @@index([organisationId])
   @@map("support_access_grant")
+}
+
+/// One-time credentials (initial passwords, Temporary Access Passes, backup
+/// codes) waiting to be handed to the person. Encrypted; revealed once to an
+/// authorised administrator, then wiped. Expires after 7 days.
+model CredentialHandover {
+  id             String       @id @default(uuid()) @db.Uuid
+  organisationId String       @map("organisation_id") @db.Uuid
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  personId       String?      @map("person_id") @db.Uuid
+  provider       String
+  kind           String // initial_password | temporary_access_pass | backup_codes | password_reset
+  username       String
+  secretEnc      String?      @map("secret_enc")
+  expiresAt      DateTime     @map("expires_at") @db.Timestamptz
+  revealedAt     DateTime?    @map("revealed_at") @db.Timestamptz
+  revealedBy     String?      @map("revealed_by")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([organisationId])
+  @@map("credential_handover")
 }

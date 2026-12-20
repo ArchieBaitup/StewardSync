@@ -41,8 +41,8 @@ jobs:
             -c "CREATE ROLE stewardsync_app LOGIN PASSWORD 'app' NOSUPERUSER NOBYPASSRLS" \
             -c "GRANT CONNECT ON DATABASE stewardsync TO stewardsync_app" \
             -c "GRANT USAGE ON SCHEMA public TO stewardsync_app"
-      - run: pnpm --filter @stewardsync/core build
-      - run: pnpm --filter @stewardsync/db build
+      - name: Build libraries
+        run: pnpm --filter "./packages/**" build
       - run: pnpm --filter @stewardsync/db migrate:deploy
       - run: pnpm typecheck
       - run: pnpm test

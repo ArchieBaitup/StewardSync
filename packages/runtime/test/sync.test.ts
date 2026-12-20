@@ -1,0 +1,327 @@
+import { randomBytes } from "node:crypto";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { KeyRing } from "@stewardsync/core";
+import { createPrismaClient, type PrismaClient } from "@stewardsync/db";
+import { Redis } from "ioredis";
+import {
+  createActionRun,
+  createRetryRun,
+  createRun,
+  decideApproval,
+  lastFireBetween,
+  Queues,
+  redisConnection,
+  resumeRun,
+  revealCredential,
+  runAction,
+  runRetry,
+  runSync,
+  schedulerTick,
+  validateCron,
+  type SyncDeps,
+} from "../src";
+import { fakeFetch, fakeState, type FakeState } from "./fakes";
+
+const OWNER_URL = process.env.TEST_OWNER_DATABASE_URL ?? "postgresql://stewardsync_owner:owner@localhost:5432/stewardsync";
+const APP_URL = process.env.TEST_DATABASE_URL ?? "postgresql://stewardsync_app:app@localhost:5432/stewardsync";
+const REDIS_URL = process.env.TEST_REDIS_URL ?? "redis://localhost:6379";
+
+const VOL = 10;
+const SUP = 20;
+const keyRing = new KeyRing(randomBytes(32));
+
+let owner: PrismaClient;
+let app: PrismaClient;
+let s: FakeState;
+let deps: SyncDeps;
+let orgId: string;
+let ruleId: string;
+
+async function resetDb() {
+  await owner.$executeRawUnsafe(
+    `TRUNCATE audit_event, portal_invite, role_assignment, portal_session, portal_user, organisation RESTART IDENTITY CASCADE`,
+  );
+}
+
+async function seedOrg(opts: { massChangeAbsolute?: number } = {}) {
+  const org = await owner.organisation.create({ data: { name: "Kidz Klub Test", slug: `kk-${Date.now()}` } });
+  const dataKeyEnc = keyRing.newDataKey(org.id);
+  await owner.organisation.update({ where: { id: org.id }, data: { dataKeyEnc } });
+  await owner.organisationSettings.create({ data: { organisationId: org.id, massChangeAbsolute: opts.massChangeAbsolute ?? 25 } });
+  await owner.sourceConnection.create({
+    data: { organisationId: org.id, kind: "charitysuite", clientId: "cs-client", secretEnc: keyRing.encrypt(org.id, dataKeyEnc, "cs-secret"), writeEnabled: true },
+  });
+  const cloud = await owner.cloudConnection.create({ data: { organisationId: org.id, kind: "m365", tenantRef: "11111111-2222-3333-4444-555555555555", config: { defaultUsageLocation: "GB" } } });
+  await owner.usernamePolicy.create({ data: { organisationId: org.id, cloudConnectionId: cloud.id, domain: "kidzklub.test", pattern: "{first}.{last}" } });
+  const rule = await owner.rule.create({
+    data: {
+      organisationId: org.id,
+      name: "Volunteer accounts",
+      priority: 10,
+      conditions: { all: [{ type: "tag", tagId: String(VOL), op: "has" }] },
+      actions: [
+        { type: "ensure_account", provider: "m365", createIfMissing: true },
+        { type: "add_to_group", provider: "m365", groupId: "g-vol" },
+        { type: "write_back_email", provider: "m365" },
+      ],
+    },
+  });
+  orgId = org.id;
+  ruleId = rule.id;
+}
+
+function seedDirectory() {
+  s.contacts = [
+    { id: 1, first_name: "Ann", last_name: "Lee", email: "ann.personal@gmail.test", status: "active" },
+    { id: 2, first_name: "Bob", last_name: "Ray", email: "bob@kidzklub.test", status: "active" },
+    { id: 3, first_name: "Cara", last_name: "Supporter", email: "cara@example.test", status: "active" },
+  ];
+  s.tags = [
+    { id: VOL, name: "Volunteers" },
+    { id: SUP, name: "Adult supporters" },
+  ];
+  s.tagMembers = { [VOL]: [1, 2], [SUP]: [3] };
+  // Bob already has an account under a different username: it must be linked, never renamed.
+  s.users = [{ id: "u-bob", userPrincipalName: "bray@kidzklub.test", mail: "bob@kidzklub.test", proxyAddresses: ["SMTP:bob@kidzklub.test", "smtp:bray@kidzklub.test"], givenName: "Bob", surname: "Ray", displayName: "Bob Ray", accountEnabled: true, assignedLicenses: [] }];
+  s.groups = [{ id: "g-vol", displayName: "Volunteers", securityEnabled: true, mailEnabled: false, groupTypes: [], mail: null, members: [] }];
+}
+
+async function sync(dryRun = false) {
+  const run = await createRun(app, orgId, { trigger: "manual", dryRun });
+  const outcome = await runSync(deps, orgId, run.id);
+  const items = await owner.changeItem.findMany({ where: { runId: run.id }, orderBy: { seq: "asc" } });
+  return { run, outcome, items };
+}
+
+beforeAll(() => {
+  owner = createPrismaClient(OWNER_URL);
+  app = createPrismaClient(APP_URL);
+});
+afterAll(async () => {
+  await resetDb();
+  await owner.$disconnect();
+  await app.$disconnect();
+});
+beforeEach(async () => {
+  await resetDb();
+  s = fakeState();
+  seedDirectory();
+  deps = {
+    prisma: app,
+    platform: { keyRing, m365App: { clientId: "app", clientSecret: "secret" }, googleServiceAccount: null, redisUrl: REDIS_URL },
+    runPwsh: async () => {
+      throw new Error("PowerShell is not used in these tests");
+    },
+    fetch: fakeFetch(s),
+    sleep: async () => undefined,
+  };
+  await seedOrg();
+});
+
+describe("full sync against CharitySuite and Microsoft 365 fakes", () => {
+  it("creates, links and groups volunteers, writes back the email (D5), and leaves supporters alone", async () => {
+    const { outcome, items } = await sync();
+    expect(outcome.status).toBe("completed");
+    expect(items.every((i) => i.status === "applied")).toBe(true);
+
+    // Ann: new account with the policy username.
+    const ann = s.users.find((u) => u.userPrincipalName === "ann.lee@kidzklub.test");
+    expect(ann).toBeDefined();
+    // Bob: linked, not renamed.
+    expect(s.users.find((u) => u.id === "u-bob")!.userPrincipalName).toBe("bray@kidzklub.test");
+    expect(s.calls.some((c) => c.method === "PATCH" && c.url.endsWith("/users/u-bob") && JSON.stringify(c.body).includes("userPrincipalName"))).toBe(false);
+    // Both in the group.
+    expect(s.groups[0]!.members.sort()).toEqual([ann!.id, "u-bob"].sort());
+    // Cara (supporter) has no account.
+    expect(s.users).toHaveLength(2);
+
+    // D5: Ann's main email is now the organisation address; old one kept in a note first.
+    expect(s.contacts.find((c) => c.id === 1)!.email).toBe("ann.lee@kidzklub.test");
+    expect(s.notes).toEqual([{ contactId: 1, content: expect.stringContaining("ann.personal@gmail.test") }]);
+    const noteIdx = s.calls.findIndex((c) => c.url.endsWith("/contacts/1/notes"));
+    const putIdx = s.calls.findIndex((c) => c.method === "PUT" && c.url.endsWith("/contacts/1"));
+    expect(noteIdx).toBeGreaterThan(-1);
+    expect(noteIdx).toBeLessThan(putIdx);
+    // Bob's existing account wasn't created by us, so his contact email is untouched.
+    expect(s.contacts.find((c) => c.id === 2)!.email).toBe("bob@kidzklub.test");
+
+    // Ledger and handover.
+    const ledger = await owner.managedResource.findMany({ where: { organisationId: orgId } });
+    expect(ledger.filter((l) => l.kind === "account").map((l) => l.subjectRef).sort()).toEqual([ann!.id, "u-bob"].sort());
+    const creds = await owner.credentialHandover.findMany();
+    expect(creds).toHaveLength(1);
+    expect(creds[0]!.username).toBe("ann.lee@kidzklub.test");
+
+    // Audit trail never contains the initial password.
+    const audit = await owner.auditEvent.findMany({ where: { organisationId: orgId } });
+    expect(audit.length).toBeGreaterThanOrEqual(items.length);
+    const pw = s.calls.find((c) => c.method === "POST" && c.url.endsWith("/v1.0/users"))!.body as { passwordProfile: { password: string } };
+    expect(JSON.stringify(audit.map((a) => a.detail))).not.toContain(pw.passwordProfile.password);
+  });
+
+  it("is idempotent: a second run plans nothing", async () => {
+    await sync();
+    const second = await sync();
+    expect(second.outcome.status).toBe("completed");
+    expect(second.items.map((i) => `${i.op}:${i.reason}`)).toEqual([]);
+  });
+
+  it("dry run plans but changes nothing", async () => {
+    const { outcome, items } = await sync(true);
+    expect(outcome.status).toBe("completed");
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((i) => i.status === "planned")).toBe(true);
+    expect(s.users).toHaveLength(1);
+    expect(s.calls.filter((c) => c.method !== "GET" && !c.url.includes("login.")).length).toBe(0);
+  });
+
+  it("offboards a volunteer who lost the tag: disables and removes owned access, never deletes", async () => {
+    await sync();
+    s.tagMembers[VOL] = [2];
+    const { outcome, items } = await sync();
+    expect(outcome.status).toBe("completed");
+    expect(items.map((i) => i.op).sort()).toEqual(["disable_user", "remove_group_member"]);
+    const ann = s.users.find((u) => u.userPrincipalName === "ann.lee@kidzklub.test")!;
+    expect(ann.accountEnabled).toBe(false);
+    expect(s.groups[0]!.members).toEqual(["u-bob"]);
+    expect(s.calls.some((c) => c.method === "DELETE" && c.url.includes("/users/"))).toBe(false);
+  });
+
+  it("holds a mass change for approval, then applies it once approved", async () => {
+    await owner.organisationSettings.update({ where: { organisationId: orgId }, data: { massChangeAbsolute: 1, massChangePercent: 1 } });
+    await sync();
+    s.tagMembers[VOL] = [];
+    const { run, outcome, items } = await sync();
+    expect(outcome.status).toBe("awaiting_approval");
+    expect(items.filter((i) => i.destructive).every((i) => i.status === "held")).toBe(true);
+    expect(s.users.every((u) => u.accountEnabled)).toBe(true);
+
+    const approval = await owner.approval.findFirstOrThrow({ where: { runId: run.id } });
+    expect(approval.kind).toBe("mass_change");
+    const decided = await decideApproval(app, orgId, approval.id, "user-1", true);
+    expect(decided.resume).toBe(true);
+    const resumed = await resumeRun(deps, orgId, run.id);
+    expect(resumed.status).toBe("completed");
+    expect(s.users.every((u) => !u.accountEnabled)).toBe(true);
+  });
+
+  it("rejecting a held run skips the removals", async () => {
+    await owner.organisationSettings.update({ where: { organisationId: orgId }, data: { massChangeAbsolute: 1, massChangePercent: 1 } });
+    await sync();
+    s.tagMembers[VOL] = [];
+    const { run } = await sync();
+    const approval = await owner.approval.findFirstOrThrow({ where: { runId: run.id } });
+    await decideApproval(app, orgId, approval.id, "user-1", false);
+    await resumeRun(deps, orgId, run.id);
+    expect(s.users.every((u) => u.accountEnabled)).toBe(true);
+    const items = await owner.changeItem.findMany({ where: { runId: run.id } });
+    expect(items.filter((i) => i.destructive).every((i) => i.status === "skipped")).toBe(true);
+  });
+
+  it("drops removals when the source read is incomplete", async () => {
+    await sync();
+    s.tagMembers[VOL] = [];
+    s.failOn = { match: "/addressbook/tags", status: 403 };
+    const { outcome } = await sync();
+    // A failed source read fails the run; nothing is removed.
+    expect(outcome.status).toBe("failed");
+    expect(s.users.every((u) => u.accountEnabled)).toBe(true);
+  });
+
+  it("records a failure and lets the item be retried", async () => {
+    s.failOn = { match: "/groups/g-vol/members/$ref", status: 403 };
+    const { outcome, items } = await sync();
+    expect(outcome.status).toBe("partial");
+    const failed = items.find((i) => i.status === "failed")!;
+    expect(failed.op).toBe("add_group_member");
+    expect(failed.error).toBeTruthy();
+    const retry = await createRetryRun(app, orgId, failed.id, "user-1");
+    const r = await runRetry(deps, orgId, retry.id);
+    expect(r.status).toBe("completed");
+    expect(s.groups[0]!.members).toHaveLength(2);
+  });
+});
+
+describe("delegated actions", () => {
+  it("an administrator's disable holds against the next sync until re-enabled", async () => {
+    await sync();
+    const bob = await owner.cloudIdentity.findFirstOrThrow({ where: { externalId: "u-bob" } });
+    const run = await createActionRun(app, orgId, { action: "disable_user", cloudIdentityId: bob.id, requestedBy: "user-1", reason: "Safeguarding concern" });
+    expect((await runAction(deps, orgId, run.id)).status).toBe("completed");
+    expect(s.users.find((u) => u.id === "u-bob")!.accountEnabled).toBe(false);
+
+    const next = await sync();
+    expect(next.items.map((i) => i.op)).not.toContain("enable_user");
+    expect(s.users.find((u) => u.id === "u-bob")!.accountEnabled).toBe(false);
+
+    const en = await createActionRun(app, orgId, { action: "enable_user", cloudIdentityId: bob.id, requestedBy: "user-1" });
+    await runAction(deps, orgId, en.id);
+    expect(s.users.find((u) => u.id === "u-bob")!.accountEnabled).toBe(true);
+    const audit = await owner.auditEvent.findMany({ where: { action: "change.disable_user" } });
+    expect(audit).toHaveLength(1);
+  });
+
+  it("password reset stores a one-time credential that can be revealed once", async () => {
+    await sync();
+    const bob = await owner.cloudIdentity.findFirstOrThrow({ where: { externalId: "u-bob" } });
+    const run = await createActionRun(app, orgId, { action: "reset_password", cloudIdentityId: bob.id, requestedBy: "user-1" });
+    expect((await runAction(deps, orgId, run.id)).status).toBe("completed");
+    const cred = await owner.credentialHandover.findFirstOrThrow({ where: { kind: "password_reset" } });
+    const shown = await revealCredential(app, keyRing, orgId, cred.id, "user-1");
+    expect(shown.secret).toBe(s.users.find((u) => u.id === "u-bob")!.passwordProfile.password);
+    await expect(revealCredential(app, keyRing, orgId, cred.id, "user-1")).rejects.toThrow(/already been shown/);
+    const audit = await owner.auditEvent.findMany({ where: { organisationId: orgId } });
+    expect(JSON.stringify(audit.map((a) => a.detail))).not.toContain(shown.secret);
+  });
+
+  it("refuses Google-only actions on a Microsoft account", async () => {
+    await sync();
+    const bob = await owner.cloudIdentity.findFirstOrThrow({ where: { externalId: "u-bob" } });
+    await expect(createActionRun(app, orgId, { action: "google_2sv_off", cloudIdentityId: bob.id, requestedBy: "u" })).rejects.toThrow(/Google Workspace/);
+  });
+
+  it("can't see another organisation's runs (RLS)", async () => {
+    const { run } = await sync(true);
+    const other = await owner.organisation.create({ data: { name: "Other", slug: "other" } });
+    await expect(runSync(deps, other.id, run.id)).rejects.toThrow();
+  });
+});
+
+describe("scheduler", () => {
+  it("fires at 06:00 London time in both GMT and BST", () => {
+    // Winter: 06:00 GMT = 06:00 UTC.
+    expect(lastFireBetween("0 6 * * *", new Date("2026-12-21T05:59:00Z"), new Date("2026-12-21T06:00:30Z"))?.toISOString()).toBe("2026-12-21T06:00:00.000Z");
+    // Summer: 06:00 BST = 05:00 UTC.
+    expect(lastFireBetween("0 6 * * *", new Date("2027-07-01T04:59:00Z"), new Date("2027-07-01T05:00:30Z"))?.toISOString()).toBe("2027-07-01T05:00:00.000Z");
+    expect(lastFireBetween("0 6 * * *", new Date("2027-07-01T06:00:00Z"), new Date("2027-07-01T06:01:00Z"))).toBeNull();
+  });
+
+  it("rejects schedules that are too frequent or malformed", () => {
+    expect(validateCron("0 6,18 * * *")).toBe(true);
+    expect(validateCron("*/5 * * * *")).toBe(false);
+    expect(validateCron("not a cron")).toBe(false);
+  });
+
+  it("creates one run per fire time, even if ticked twice", async () => {
+    const redis = new Redis(REDIS_URL, { maxRetriesPerRequest: null });
+    const queues = new Queues(redisConnection(REDIS_URL));
+    try {
+      await redis.del("scheduler:last_tick");
+      const keys = await redis.keys("scheduler:fired:*");
+      if (keys.length) await redis.del(...keys);
+      const at = new Date("2026-12-21T06:00:20Z");
+      await redis.set("scheduler:last_tick", String(at.getTime() - 60_000));
+      const first = await schedulerTick({ prisma: app, redis, queues }, at);
+      expect(first).toHaveLength(1);
+      await redis.set("scheduler:last_tick", String(at.getTime() - 60_000));
+      const again = await schedulerTick({ prisma: app, redis, queues }, at);
+      expect(again).toHaveLength(0);
+      const job = await queues.runs.getJob(`sync-${first[0]}`);
+      expect(job?.data.organisationId).toBe(orgId);
+      await queues.runs.obliterate({ force: true });
+    } finally {
+      await queues.close();
+      redis.disconnect();
+    }
+  });
+});

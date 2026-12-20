@@ -13,6 +13,9 @@ const schema = z.object({
   PUBLIC_API_URL: z.string().url().default("http://localhost:3001"),
   /** At least 32 characters. Encrypts the short-lived OIDC login cookie. */
   SESSION_SECRET: z.string().min(32),
+  /** Requests per minute per IP (0 turns the limit off). */
+  RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(0).optional(),
+  RATE_LIMIT_AUTH_PER_MINUTE: z.coerce.number().int().min(0).default(30),
   SESSION_TTL_HOURS: z.coerce.number().positive().default(12),
 
   // Platform-wide identity providers for portal sign-in. Each is enabled

@@ -25,14 +25,14 @@ Status: **Agreed** (20 December 2026). See [docs/research/FEASIBILITY.md](docs/r
 |---|---|
 | `web` | Next.js (App Router), React, TypeScript, Tailwind, shadcn/ui. Talks only to `api`. Never holds provider tokens. |
 | `api` | NestJS. Login (OIDC), sessions, RBAC, tenant scoping, configuration, enqueuing jobs, and audit writes. |
-| `worker` | NestJS standalone app. Runs reconciliation and provider operations through BullMQ. |
+| `worker` | Node process (`apps/worker`) using the shared `packages/runtime`. Runs syncs, admin actions, retries and approvals through BullMQ, plus the scheduler and housekeeping. |
 | `pwsh-worker` | A small PowerShell 7 container running Exchange Online and PnP cmdlets with certificate app-only auth. It consumes a narrow, typed job queue (`exo.setEmailAddresses`, `exo.dlMember`, `spo.requestPersonalSite`). There's no shell access from user input: each job type maps to one fixed script with validated parameters. |
 | `postgres` | PostgreSQL 16 with Row-Level Security. |
-| `redis` | Queues, rate-limit buckets and locks. |
+| `redis` | Queues, per-organisation locks, scheduler claims and API rate-limit counters. |
 | `proxy` | Caddy (automatic HTTPS) in front of `web` and `api`. |
 
 **Stack decision.** We'll keep the brief's preferred stack, with two changes:
-1. **pnpm monorepo** (`apps/web`, `apps/api`, `apps/worker`, `apps/pwsh-worker`, `packages/core`, `packages/providers/*`, `packages/db`), so the sync engine and provider modules are shared libraries with their own tests.
+1. **pnpm monorepo** (`apps/web`, `apps/api`, `apps/worker`, `apps/pwsh-worker`, and `packages/core`, `db`, `integrations`, `engine`, `runtime`), so the sync engine and provider modules are shared libraries with their own tests.
 2. **A PowerShell sidecar.** The feasibility work shows Graph can't manage Exchange aliases or distribution lists. We use it rather than wait for the preview Exchange Admin API.
 
 ### Pinned versions (December 2026)
@@ -42,10 +42,10 @@ Node 22, TypeScript 6.0 (not 7.x yet, because NestJS needs `emitDecoratorMetadat
 ## 2. Multi-tenancy
 
 - Every tenant-owned table has `organisation_id`. **Postgres RLS** policies enforce `organisation_id = current_setting('app.org_id')`. The API and worker open each unit of work in a transaction that runs `SET LOCAL app.org_id`. The app's DB role is not the table owner and has no `BYPASSRLS`, so a missing `WHERE` clause can't leak data.
-- Platform-owner screens use a separate role and connection. They see only aggregated, non-personal metrics unless a **support access grant** (time-limited, reason recorded, audited, and visible to the customer) is active.
-- **As built:** the policies live in `packages/db/prisma/migrations/*_rls`. `withTenant()` sets `app.org_id` with `set_config(..., true)` inside each transaction. Organisations can't be created by the app role. `audit_event` is protected by grants and a trigger, so even the owner can't update or delete rows. Cross-tenant membership lookup goes through one `SECURITY DEFINER` function, `memberships_for_user`.
+- Platform-owner screens read through `SECURITY DEFINER` functions (`platform_overview` and others) that return only aggregated, non-personal metrics, unless a **support access grant** (time-limited, reason recorded, audited, and visible to the customer) is active.
+- **As built:** the policies live in `packages/db/prisma/migrations/*_rls`. `withTenant()` sets `app.org_id` with `set_config(..., true)` inside each transaction. Organisations can't be created by the app role. `audit_event` is protected by grants and a trigger: the app role can't update or delete rows, and the owner can only delete through two narrow functions (`purge_audit_before` for retention, `platform_delete_organisation` for offboarding), which set an opt-in flag the trigger checks. Every tenant table has a cascading foreign key to `organisation`. Cross-tenant membership lookup goes through one `SECURITY DEFINER` function, `memberships_for_user`.
 - Queue jobs carry `organisation_id`, and the worker sets the RLS context from it. Concurrency is limited per tenant so one customer can't starve the others.
-- Secrets use envelope encryption. Each organisation has its own data key, encrypted by a master key (env or file in v1, KMS or Vault later). Provider secrets and iCal URLs are stored encrypted. Decryption happens only in the worker.
+- Secrets use envelope encryption. Each organisation has its own data key, encrypted by a master key (env or file in v1, KMS or Vault later). Provider secrets and iCal URLs are stored encrypted. Decryption happens only on the server (the API for connection tests and one-time reveals, the worker for runs), never in the browser.
 
 ## 3. Data model (core tables)
 
@@ -123,24 +123,44 @@ Provider modules implement one interface (`listUsers`, `getUser`, `createUser`, 
 
 - **Portal login** only through OIDC: Microsoft Entra (multi-tenant), Google, and ChurchSuite or CharitySuite OIDC (users only, not contacts or children). We keep no local passwords. MFA is enforced by the identity provider, and we check the `amr` claim where it's available for step-up on high-risk actions.
 - **As built (slice 2):** `openid-client` 6 with PKCE, state and nonce, carried in a 10-minute AES-GCM sealed cookie. Entra uses the `organizations` endpoint with per-tenant issuer validation. Entra users are keyed on `tid:oid` and their invites are matched on the UPN, because the `email` claim isn't guaranteed verified. Google invites are matched only on a verified email. Unknown identities are admitted only by atomically claiming an invite (`claim_invites`, SECURITY DEFINER), and there's no self sign-up. Sign-in through ChurchSuite or CharitySuite OIDC needs an OAuth app in each customer account, so it comes later with per-organisation credentials. Mutating requests need an allowed `Origin` (or `Referer`) as CSRF defence.
-- Sessions are httpOnly, Secure, SameSite=Lax cookies with server-side session records. CSRF tokens are used on mutations. Rate limiting is applied by IP and by user.
-- **Roles:** Platform Owner, Organisation Administrator, Identity Administrator, Group Manager (scoped to groups), Helpdesk Operator, Read-Only Auditor, and Custom (a permission set). Permissions are fine-grained strings (`identity.disable`, `mfa.tap.create` and so on) checked in a NestJS guard together with the tenant scope.
+- Sessions are httpOnly, Secure, SameSite=Lax cookies with server-side session records (only a SHA-256 hash of the token is stored). CSRF defence is the Origin check, plus SameSite. Rate limiting is per IP, in one-minute Redis windows: 600 a minute overall and 30 a minute on sign-in routes, failing open if Redis is down.
+- **Roles:** Platform Owner, Organisation Administrator, Identity Administrator, Group Manager (scoped to groups), Helpdesk Operator and Read-Only Auditor. A Custom role (a permission set) is planned, not built. Permissions are fine-grained strings (`identity.disable`, `mfa.tap.create` and so on) checked in a NestJS guard together with the tenant scope.
 - **Attribute authority** is enforced in the API. If the source owns `name`, the edit endpoint refuses and says "change this in CharitySuite".
-- **High-risk actions** (MFA method removal, TAP, 2SV off, bulk disable, rename) need a recent strong authentication and a typed reason, and are always audited.
+- **High-risk permissions** (`mfa.manage`, `roles.manage`, `integrations.manage`, `approvals.decide`, `support.manage`) need a sign-in within the last 15 minutes. That's step-up based on `auth_time`, because checking the `amr` claim isn't built yet. Disabling an account, removing an MFA method and turning off Google 2SV also need a typed reason. Everything is audited. StewardSync never renames accounts.
 
 ### Provider credentials (least privilege)
 
-- **Microsoft:** one multi-tenant Entra app for StewardSync. Each customer grants admin consent. We use certificate credentials. Application permissions: `User.ReadWrite.All`, `Group.ReadWrite.All`, `GroupMember.ReadWrite.All`, `Organization.Read.All`, `LicenseAssignment.ReadWrite.All`, `ProfilePhoto.ReadWrite.All`, `UserAuthenticationMethod.ReadWrite.All` (optional, used only if MFA features are on), `Calendars.ReadWrite` (optional), `Exchange.ManageAsApp` plus the Exchange Recipient Administrator role, and SharePoint `Sites.FullControl.All` only if OneDrive pre-provisioning is on. The onboarding wizard shows each permission and why it's needed. Optional features ask for permissions separately.
+- **Microsoft:** one multi-tenant Entra app for StewardSync. Each customer grants admin consent. Graph calls use the app's client secret, and the PowerShell worker uses its certificate. Application permissions: `User.ReadWrite.All`, `Group.ReadWrite.All`, `GroupMember.ReadWrite.All`, `Organization.Read.All`, `LicenseAssignment.ReadWrite.All`, `ProfilePhoto.ReadWrite.All`, `UserAuthenticationMethod.ReadWrite.All` (optional, used only if MFA features are on), `Calendars.ReadWrite` (optional), `Exchange.ManageAsApp` plus the Exchange Recipient Administrator role, and SharePoint `Sites.FullControl.All` only if OneDrive pre-provisioning is on. The onboarding wizard shows each permission and why it's needed. Optional features ask for permissions separately.
 - **Google:** a StewardSync service account with domain-wide delegation, authorised by the customer for listed scopes, impersonating a customer-created admin with a **custom admin role** (users, groups, OUs, licences). Calendar scope is optional.
 - **Source:** a customer-created API user with only the scopes it needs (`addressbook.read`, `addressbook.write` if write-back is on, `users.read`, `account`).
 
-## 7. Deployment
+## 7. Runtime (as built)
 
-- `docker compose up` brings up proxy, web, api, worker, pwsh-worker, postgres and redis. Configuration comes from `.env` (a template is provided). Every service has a health check. Prisma migrations run as a one-shot `migrate` service before the API starts.
-- Volumes: postgres data, the master-key file (if not using KMS), and Caddy certificates.
-- **Backups:** nightly encrypted `pg_dump` to S3-compatible storage in the UK, plus a documented restore drill. Redis is treated as rebuildable.
+- **Packages.**
+  - `packages/integrations`: the CharitySuite and ChurchSuite client (rate-limited, retrying), Graph, the Google Directory, Licensing and Calendar APIs, the iCal parser, and the typed PowerShell job contracts.
+  - `packages/engine`: pure functions for matching, username generation, rules and the planner.
+  - `packages/runtime`: import, plan, persist, execute, approvals, actions, retries, scheduler and retention, used by both the API and the worker.
+- **Queues.** BullMQ queue `runs` (job id `${type}-${runId}`, with admin actions at priority 1), and queue `pwsh` for the PowerShell worker (the caller waits for the result). A per-organisation Redis lock means one organisation runs one job at a time. A busy organisation's job is delayed rather than failed. On start-up the worker requeues runs left queued and fails runs stuck running for more than 2 hours.
+- **Scheduler.** A tick every minute evaluates each active organisation's cron list in Europe/London time, so GMT and BST are both right. Each fire time is claimed once through `SET NX`, catch-up is capped at 6 hours, and schedules more frequent than every 30 minutes are rejected.
+- **Plan and execute.** Every change is a `change_item` with its owner (`rule`, `mapping` or `manual`) and an idempotency key.
+  - Safety gates: an incomplete source drops all destructive items, a fall of half or more in eligible people (from at least 10) holds the run, and more removals than the mass-change threshold hold it.
+  - A held run waits in `awaiting_approval`. Approving it resumes the run, and rejecting it cancels the destructive part.
+  - Failed items can be retried as a new run.
+- **Admin choices stick.** An admin's manual disable writes `admin_hold` to the account ledger, so rules don't re-enable the account. An admin unlink is remembered, and matching won't re-link that pair.
+- **Exchange app-only auth** needs the tenant's `.onmicrosoft.com` domain. It's captured from Graph (`verifiedDomains.isInitial`) at connection test and passed with every PowerShell job.
+- **Support access.** A platform owner with an active, time-limited grant gets the Read-Only Auditor role for that organisation, and any non-GET request is refused.
+- **Retention.** Hourly housekeeping wipes expired handover secrets and expired sessions, then applies each organisation's retention (see `docs/compliance/retention-policy.md`).
+- **SSO readiness** (D6) is a report (`GET /orgs/:id/reports/sso-readiness`, shown on the Integrations page) comparing each source login's email with the person's organisation account.
+
+## 8. Deployment
+
+- **`docker compose up` runs the whole stack:** Caddy, web (Next.js standalone), api, worker, postgres, redis and the one-shot migrate service. Optional profiles add `pwsh-worker` (`exchange`) and `backup` (`backup`).
+- **Caddy** serves the portal and API on one origin (`/api/*` → api), with automatic HTTPS. Only ports 80 and 443 are exposed.
+- **Secrets** are files in `./secrets` (master key, Google service-account key, Microsoft certificate and its password, owner DB password), mounted as Docker secrets. `scripts/init-secrets.sh` creates them.
+- **Backups.** Nightly `pg_dump` encrypted with age to a public key, kept for 30 days in `BACKUP_DIR`, then copied off-site by the operator. `infra/backup/restore.sh` restores them; a round trip was tested (row counts, RLS flags, grants). Redis is treated as rebuildable.
 - **Hosting target:** a UK VPS at first. Images are stateless, so a later move to managed Postgres and a container platform is straightforward.
+- Full instructions: [docs/deployment.md](docs/deployment.md).
 
-## 8. Open architecture questions
+## 9. Open architecture questions
 
 See ROADMAP.md, section "Open questions".

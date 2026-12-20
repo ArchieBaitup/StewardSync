@@ -121,5 +121,6 @@ secrets:
 
 - Every service logs structured JSON to stdout (`docker compose logs -f api worker`). Secrets, tokens and passwords are never logged.
 - Health: `GET /api/health/live` and `GET /api/health/ready` (database and Redis).
+- Rate limits: 600 requests a minute per IP, and 30 a minute on sign-in routes. Change them with `RATE_LIMIT_PER_MINUTE` and `RATE_LIMIT_AUTH_PER_MINUTE` (0 turns the general limit off).
 - Sync health for each organisation is shown in the portal and on the platform console.
 - **Alert emails aren't sent yet.** Settings stores the alert recipients, but email delivery needs a provider (see ROADMAP).

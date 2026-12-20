@@ -1,0 +1,198 @@
+"use client";
+
+import { useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
+import { PageHeader } from "@/components/page-header";
+import { Badge, statusTone } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Alert, Loading } from "@/components/ui/feedback";
+import { Checkbox, Field, Input, Select } from "@/components/ui/form";
+import { api } from "@/lib/api";
+import { ago } from "@/lib/format";
+import { useAction, useApi } from "@/lib/hooks";
+import { useOrg } from "@/lib/session";
+
+interface Integrations {
+  source: { kind: string; clientId: string; writeEnabled: boolean; health: string; lastCheckedAt: string | null; lastError: string | null; grantedScopes: string[]; accountName: string | null } | null;
+  clouds: { kind: "m365" | "google"; tenantRef: string; config: Record<string, string>; features: string[]; health: string; lastCheckedAt: string | null; lastError: string | null }[];
+  platform: { m365Available: boolean; m365Permissions: Record<string, string[]>; googleAvailable: boolean; googleServiceAccountClientId: string | null; googleScopes: string[] };
+}
+
+const FEATURES: { id: string; label: string; hint: string; m365: boolean; google: boolean }[] = [
+  { id: "photos", label: "Profile photos", hint: "Copy photos from the source.", m365: true, google: true },
+  { id: "mfa", label: "MFA support tools", hint: "Reset sign-in methods and issue passes.", m365: true, google: true },
+  { id: "calendar", label: "Rota calendars", hint: "Import each person's rota into their calendar.", m365: true, google: true },
+  { id: "exchange", label: "Exchange aliases and distribution lists", hint: "Needs the Exchange role and certificate set up on the platform.", m365: true, google: false },
+  { id: "onedrive", label: "Prepare OneDrive", hint: "Pre-creates OneDrive for new accounts.", m365: true, google: false },
+];
+
+function Health({ health, checked, error }: { health: string; checked: string | null; error: string | null }) {
+  return (
+    <div className="text-sm">
+      <Badge tone={statusTone(health)}>{health === "ok" ? "Connected" : health === "unknown" ? "Not tested" : health}</Badge>
+      <span className="ml-2 text-xs text-muted">Tested {ago(checked)}</span>
+      {error ? <p className="mt-1 text-xs text-bad">{error}</p> : null}
+    </div>
+  );
+}
+
+function IntegrationsPage() {
+  const { org, can } = useOrg();
+  const sp = useSearchParams();
+  const d = useApi<Integrations>(`/orgs/${org.id}/integrations`);
+  const manage = can("integrations.manage");
+  if (!d.data) return d.error ? <Alert>{d.error.message}</Alert> : <Loading />;
+  const m365 = d.data.clouds.find((c) => c.kind === "m365");
+  const google = d.data.clouds.find((c) => c.kind === "google");
+  const m365Msg = sp.get("m365");
+  return (
+    <>
+      <PageHeader title="Integrations" description="Connect your source system and one or both cloud directories. Credentials are encrypted for this organisation alone and never shown again." />
+      {m365Msg === "connected" ? <Alert tone="ok">Microsoft 365 is connected.</Alert> : m365Msg === "declined" ? <Alert>Admin consent wasn&apos;t granted, so Microsoft 365 isn&apos;t connected.</Alert> : m365Msg === "forbidden" ? <Alert>Only an organisation administrator can connect Microsoft 365.</Alert> : null}
+      <SourceCard data={d.data} manage={manage} reload={d.reload} />
+      <Card>
+        <CardHeader title="Microsoft 365" description="Uses the StewardSync app. A Global Administrator grants it access once." actions={m365 ? <Health health={m365.health} checked={m365.lastCheckedAt} error={m365.lastError} /> : null} />
+        <CardBody className="space-y-4 text-sm">
+          {!d.data.platform.m365Available ? <Alert tone="warn">Microsoft 365 isn&apos;t enabled on this platform yet.</Alert> : null}
+          {m365 ? <p>Tenant <span className="font-mono">{m365.tenantRef}</span>{m365.config.initialDomain ? <> · {m365.config.initialDomain}</> : null}</p> : null}
+          <details>
+            <summary className="cursor-pointer text-muted">Permissions requested</summary>
+            <ul className="mt-2 list-disc pl-5 text-xs text-muted">{Object.entries(d.data.platform.m365Permissions).map(([k, v]) => <li key={k}><span className="font-medium">{k}:</span> {v.join(", ")}</li>)}</ul>
+          </details>
+          {manage && d.data.platform.m365Available ? <M365Actions connected={Boolean(m365)} reload={d.reload} /> : null}
+          {m365 && manage ? <FeatureToggles kind="m365" cloud={m365} reload={d.reload} /> : null}
+        </CardBody>
+      </Card>
+      <Card>
+        <CardHeader title="Google Workspace" description="Uses domain-wide delegation. A super administrator authorises the StewardSync service account in the Admin console." actions={google ? <Health health={google.health} checked={google.lastCheckedAt} error={google.lastError} /> : null} />
+        <CardBody className="space-y-4 text-sm">
+          {!d.data.platform.googleAvailable ? <Alert tone="warn">Google Workspace isn&apos;t enabled on this platform yet.</Alert> : (
+            <ol className="list-decimal space-y-1 pl-5">
+              <li>In the Google Admin console, go to Security → Access and data control → API controls → Manage domain-wide delegation.</li>
+              <li>Add client ID <span className="select-all font-mono">{d.data.platform.googleServiceAccountClientId ?? "(not set)"}</span> with these scopes:<pre className="mt-1 select-all whitespace-pre-wrap rounded bg-bg p-2 text-xs">{d.data.platform.googleScopes.join(",")}</pre></li>
+              <li>Enter an administrator address below (StewardSync acts as this user) and test.</li>
+            </ol>
+          )}
+          {manage && d.data.platform.googleAvailable ? <GoogleForm current={google} reload={d.reload} /> : null}
+          {google && manage ? <FeatureToggles kind="google" cloud={google} reload={d.reload} /> : null}
+        </CardBody>
+      </Card>
+    </>
+  );
+}
+
+function SourceCard({ data, manage, reload }: { data: Integrations; manage: boolean; reload: () => void }) {
+  const { org } = useOrg();
+  const s = data.source;
+  const [kind, setKind] = useState(s?.kind ?? "charitysuite");
+  const [clientId, setClientId] = useState(s?.clientId ?? "");
+  const [secret, setSecret] = useState("");
+  const [write, setWrite] = useState(s?.writeEnabled ?? false);
+  const [result, setResult] = useState<string | null>(null);
+  const save = useAction(async () => {
+    await api(`/orgs/${org.id}/integrations/source`, { method: "PUT", body: { kind, clientId, writeEnabled: write, ...(secret ? { clientSecret: secret } : {}) } });
+    setSecret("");
+    const t = await api<{ ok: boolean; error?: string; accountName?: string }>(`/orgs/${org.id}/integrations/source/test`, { method: "POST" });
+    setResult(t.ok ? `Connected${t.accountName ? ` to ${t.accountName}` : ""}.` : t.error ?? "Test failed.");
+    reload();
+  });
+  return (
+    <Card>
+      <CardHeader title="CharitySuite or ChurchSuite" description="Create an API application in your account (Administrator → API) with Address Book and Users read access. Write access is needed for tags and email write-back." actions={s ? <Health health={s.health} checked={s.lastCheckedAt} error={s.lastError} /> : null} />
+      <CardBody>
+        {manage ? (
+          <form className="grid gap-4 md:grid-cols-2" onSubmit={(e) => { e.preventDefault(); void save.run(); }}>
+            <Field label="Product"><Select value={kind} onChange={(e) => setKind(e.target.value)}><option value="charitysuite">CharitySuite</option><option value="churchsuite">ChurchSuite</option></Select></Field>
+            <Field label="Client ID"><Input required value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" /></Field>
+            <Field label="Client secret" hint={s ? "Leave blank to keep the saved secret." : undefined}><Input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="new-password" required={!s} /></Field>
+            <div className="pt-6"><Checkbox label="Allow StewardSync to write" hint="Tags, and the main email of people who get a new account (their old address is kept in a note)." checked={write} onChange={(e) => setWrite(e.target.checked)} /></div>
+            <div className="md:col-span-2 flex items-center gap-3">
+              <Button type="submit" variant="primary" pending={save.pending}>Save and test</Button>
+              {result ? <span className="text-sm">{result}</span> : null}
+            </div>
+            {save.error ? <div className="md:col-span-2"><Alert>{save.error}</Alert></div> : null}
+          </form>
+        ) : s ? <p className="text-sm">{s.kind === "charitysuite" ? "CharitySuite" : "ChurchSuite"} · client {s.clientId} · write {s.writeEnabled ? "on" : "off"}</p> : <p className="text-sm text-muted">Not connected.</p>}
+      </CardBody>
+    </Card>
+  );
+}
+
+function M365Actions({ connected, reload }: { connected: boolean; reload: () => void }) {
+  const { org } = useOrg();
+  const [msg, setMsg] = useState<string | null>(null);
+  const consent = useAction(async () => {
+    const r = await api<{ url: string }>(`/orgs/${org.id}/integrations/m365/consent-url`);
+    window.location.href = r.url;
+  });
+  const test = useAction(async () => {
+    const r = await api<{ ok: boolean; error?: string; organisationName?: string }>(`/orgs/${org.id}/integrations/m365/test`, { method: "POST" });
+    setMsg(r.ok ? `Connected to ${r.organisationName ?? "your tenant"}.` : r.error ?? "Test failed.");
+    reload();
+  });
+  return (
+    <div className="space-y-2">
+      <div className="flex gap-2">
+        <Button variant={connected ? "secondary" : "primary"} pending={consent.pending} onClick={() => consent.run()}>{connected ? "Grant consent again" : "Connect Microsoft 365"}</Button>
+        {connected ? <Button pending={test.pending} onClick={() => test.run()}>Test connection</Button> : null}
+      </div>
+      {msg ? <p className="text-sm">{msg}</p> : null}
+      {consent.error || test.error ? <Alert>{consent.error ?? test.error}</Alert> : null}
+    </div>
+  );
+}
+
+function GoogleForm({ current, reload }: { current: Integrations["clouds"][number] | undefined; reload: () => void }) {
+  const { org } = useOrg();
+  const [adminEmail, setAdmin] = useState(current?.config.adminEmail ?? "");
+  const [domain, setDomain] = useState(current?.config.domain ?? "");
+  const [customerId, setCustomer] = useState(current?.tenantRef ?? "my_customer");
+  const [msg, setMsg] = useState<string | null>(null);
+  const save = useAction(async () => {
+    await api(`/orgs/${org.id}/integrations/google`, { method: "PUT", body: { adminEmail, domain, customerId } });
+    const r = await api<{ ok: boolean; error?: string }>(`/orgs/${org.id}/integrations/google/test`, { method: "POST" });
+    setMsg(r.ok ? "Connected." : r.error ?? "Test failed.");
+    reload();
+  });
+  return (
+    <form className="grid gap-4 md:grid-cols-3" onSubmit={(e) => { e.preventDefault(); void save.run(); }}>
+      <Field label="Administrator email"><Input type="email" required value={adminEmail} onChange={(e) => setAdmin(e.target.value)} /></Field>
+      <Field label="Primary domain"><Input required value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="example.org" /></Field>
+      <Field label="Customer ID" hint="Usually leave as my_customer."><Input value={customerId} onChange={(e) => setCustomer(e.target.value)} /></Field>
+      <div className="md:col-span-3 flex items-center gap-3"><Button type="submit" variant="primary" pending={save.pending}>Save and test</Button>{msg ? <span className="text-sm">{msg}</span> : null}</div>
+      {save.error ? <div className="md:col-span-3"><Alert>{save.error}</Alert></div> : null}
+    </form>
+  );
+}
+
+function FeatureToggles({ kind, cloud, reload }: { kind: "m365" | "google"; cloud: Integrations["clouds"][number]; reload: () => void }) {
+  const { org } = useOrg();
+  const [features, setFeatures] = useState<string[]>(cloud.features);
+  const [usage, setUsage] = useState(cloud.config.defaultUsageLocation ?? "GB");
+  const [spo, setSpo] = useState(cloud.config.sharepointAdminUrl ?? "");
+  const save = useAction(async () => {
+    await api(`/orgs/${org.id}/integrations/${kind}`, { method: "PATCH", body: { features, ...(kind === "m365" ? { defaultUsageLocation: usage, sharepointAdminUrl: spo || null } : {}) } });
+    reload();
+  });
+  return (
+    <div className="space-y-3 border-t border-line pt-4">
+      <p className="font-medium">Optional features</p>
+      <div className="grid gap-2 md:grid-cols-2">
+        {FEATURES.filter((f) => f[kind]).map((f) => <Checkbox key={f.id} label={f.label} hint={f.hint} checked={features.includes(f.id)} onChange={(e) => setFeatures(e.target.checked ? [...features, f.id] : features.filter((x) => x !== f.id))} />)}
+      </div>
+      {kind === "m365" ? (
+        <div className="grid gap-4 md:grid-cols-2">
+          <Field label="Usage location for new accounts" hint="Two-letter country code, needed for licences."><Input value={usage} onChange={(e) => setUsage(e.target.value.toUpperCase())} maxLength={2} /></Field>
+          <Field label="SharePoint admin URL" hint="For OneDrive preparation, e.g. https://contoso-admin.sharepoint.com"><Input value={spo} onChange={(e) => setSpo(e.target.value)} /></Field>
+        </div>
+      ) : null}
+      {save.error ? <Alert>{save.error}</Alert> : null}
+      <Button size="sm" pending={save.pending} onClick={() => save.run()}>Save features</Button>
+    </div>
+  );
+}
+
+export default function Page() {
+  return <Suspense fallback={<Loading />}><IntegrationsPage /></Suspense>;
+}

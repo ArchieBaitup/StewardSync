@@ -65,6 +65,9 @@ export class OrganisationsController {
     const rows = await this.prisma.tenant(orgId, (tx) =>
       tx.auditEvent.findMany({ orderBy: { at: "desc" }, take: limit }),
     );
-    return rows.map((r) => ({ ...r, id: r.id.toString() }));
+    const userIds = [...new Set(rows.filter((r) => r.actorType === "portal_user" && r.actorId).map((r) => r.actorId!))];
+    const users = userIds.length ? await this.prisma.client.portalUser.findMany({ where: { id: { in: userIds } }, select: { id: true, email: true, displayName: true } }) : [];
+    const byId = new Map(users.map((u) => [u.id, u]));
+    return rows.map((r) => ({ ...r, id: r.id.toString(), actor: r.actorType === "portal_user" && r.actorId ? (byId.get(r.actorId) ?? null) : null }));
   }
 }

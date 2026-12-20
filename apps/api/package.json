@@ -7,7 +7,9 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/main.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "create-organisation": "node dist/cli/create-organisation.js",
+    "seed:demo": "node dist/cli/seed-demo.js"
   },
   "dependencies": {
     "@nestjs/common": "12.7.3",

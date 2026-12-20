@@ -4,3 +4,6 @@ dist/
 *.log
 coverage/
 packages/db/generated/
+dump.rdb
+.next/
+*.tsbuildinfo

@@ -48,6 +48,17 @@ export class OrgAccessGuard implements CanActivate {
       });
       return rows.map((r) => r.role as RoleName);
     });
+    let support = false;
+    if (roles.length === 0 && principal.isPlatformOwner) {
+      // Platform staff only see an organisation while it has granted them time-limited, read-only access.
+      const grant = await this.prisma.tenant(orgId, (tx) =>
+        tx.supportAccessGrant.findFirst({ where: { portalUserId: principal.userId, revokedAt: null, expiresAt: { gt: new Date() } } }),
+      );
+      if (grant) {
+        roles.push("read_only_auditor");
+        support = true;
+      }
+    }
     if (roles.length === 0) throw new NotFoundException();
 
     if (!hasPermission(roles, permission)) {
@@ -68,7 +79,8 @@ export class OrgAccessGuard implements CanActivate {
       }
     }
 
-    req.orgContext = { organisationId: orgId, roles, permission };
+    req.orgContext = { organisationId: orgId, roles, permission, support };
+    if (support && req.method !== "GET") throw new ForbiddenException("Support access is read-only.");
     return true;
   }
 }

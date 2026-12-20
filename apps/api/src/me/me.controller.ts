@@ -27,6 +27,18 @@ export class MeController {
       o.roles.push(r.role);
       orgs.set(r.organisation_id, o);
     }
-    return { id: p.userId, email: p.email, displayName: p.displayName, organisations: [...orgs.values()] };
+    // Platform staff also see organisations that have granted them time-limited support access.
+    const support = p.isPlatformOwner
+      ? await this.prisma.client.$queryRaw<{ organisation_id: string; organisation_name: string; organisation_slug: string; expires_at: Date }[]>`
+          SELECT * FROM support_grants_for_user(${p.userId}::uuid)`
+      : [];
+    return {
+      id: p.userId,
+      email: p.email,
+      displayName: p.displayName,
+      isPlatformOwner: p.isPlatformOwner,
+      organisations: [...orgs.values()],
+      supportAccess: support.map((s) => ({ id: s.organisation_id, name: s.organisation_name, slug: s.organisation_slug, expiresAt: s.expires_at })),
+    };
   }
 }

@@ -35,6 +35,15 @@ importers:
       '@stewardsync/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@stewardsync/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
+      '@stewardsync/integrations':
+        specifier: workspace:*
+        version: link:../../packages/integrations
+      '@stewardsync/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
       cookie-parser:
         specifier: 1.4.7
         version: 1.4.7

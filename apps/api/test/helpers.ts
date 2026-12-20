@@ -25,6 +25,7 @@ export async function resetDb(db: PrismaClient): Promise<void> {
 }
 
 export const WEB_ORIGIN = "http://portal.test";
+export const TEST_MASTER_KEY = Buffer.alloc(32, 7).toString("base64");
 
 export async function startApp(extraEnv: Record<string, string> = {}): Promise<INestApplication> {
   const config = loadConfig({
@@ -33,6 +34,7 @@ export async function startApp(extraEnv: Record<string, string> = {}): Promise<I
     WEB_ORIGIN,
     PUBLIC_API_URL: "http://api.test",
     SESSION_SECRET: "test-session-secret-that-is-long-enough-123",
+    MASTER_KEY: TEST_MASTER_KEY,
     ...extraEnv,
     DATABASE_URL: APP_URL,
     REDIS_URL: process.env.TEST_REDIS_URL ?? "redis://localhost:6379",

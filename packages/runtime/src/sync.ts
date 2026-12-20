@@ -236,7 +236,7 @@ export async function decideApproval(prisma: PrismaClient, organisationId: strin
       }
     }
     await tx.auditEvent.create({
-      data: { organisationId, actorType: "user", actorId: decidedBy, action: approve ? "approval.approved" : "approval.rejected", result: "success", targetType: "approval", targetId: a.id, detail: { kind: a.kind, runId: a.runId } },
+      data: { organisationId, actorType: "portal_user", actorId: decidedBy, action: approve ? "approval.approved" : "approval.rejected", result: "success", targetType: "approval", targetId: a.id, detail: { kind: a.kind, runId: a.runId } },
     });
     return { runId: a.runId, resume: a.runId ? (await tx.approval.count({ where: { runId: a.runId, status: "pending" } })) === 0 : false };
   });

@@ -26,6 +26,17 @@ const schema = z.object({
   OIDC_DEV_ISSUER: z.string().url().optional(),
   OIDC_DEV_CLIENT_ID: z.string().optional(),
   OIDC_DEV_CLIENT_SECRET: z.string().optional(),
+
+  // Platform secrets shared with the worker (see docs/deployment.md).
+  /** 32 random bytes, base64. Encrypts each organisation's data key. */
+  MASTER_KEY: z.string().optional(),
+  MASTER_KEY_FILE: z.string().optional(),
+  /** The platform's multi-tenant Entra app (customers grant admin consent). */
+  M365_APP_CLIENT_ID: z.string().optional(),
+  M365_APP_CLIENT_SECRET: z.string().optional(),
+  /** Google service account used with domain-wide delegation. */
+  GOOGLE_SERVICE_ACCOUNT_JSON: z.string().optional(),
+  GOOGLE_SERVICE_ACCOUNT_FILE: z.string().optional(),
 });
 
 export type AppConfig = z.infer<typeof schema>;
@@ -39,6 +50,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (parsed.data.NODE_ENV === "production" && parsed.data.OIDC_DEV_ISSUER) {
     throw new Error("Invalid configuration: OIDC_DEV_ISSUER is not allowed in production");
   }
+  if (!parsed.data.MASTER_KEY && !parsed.data.MASTER_KEY_FILE) throw new Error("Invalid configuration: MASTER_KEY or MASTER_KEY_FILE is required");
   return parsed.data;
 }
 

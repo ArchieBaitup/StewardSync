@@ -32,7 +32,7 @@ export function matchIdentities(
   const ids = identities.filter((i) => i.provider === provider);
   const idById = new Map(ids.map((i) => [i.id, i]));
   const active = links.filter((l) => l.status === "active" && idById.has(l.cloudIdentityId));
-  const rejected = new Set(links.filter((l) => l.status === "rejected").map((l) => `${l.personId}|${l.cloudIdentityId}`));
+  const rejected = new Set(links.filter((l) => l.status === "rejected" || l.status === "unlinked").map((l) => `${l.personId}|${l.cloudIdentityId}`));
   const suggestedAlready = new Set(links.filter((l) => l.status === "suggested").map((l) => `${l.personId}|${l.cloudIdentityId}`));
 
   // Conflicts in existing links.

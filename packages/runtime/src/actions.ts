@@ -188,7 +188,7 @@ async function auditAction(tx: TenantTx, organisationId: string, actor: string |
   await tx.auditEvent.create({
     data: {
       organisationId,
-      actorType: actor ? "user" : "system",
+      actorType: actor ? "portal_user" : "system",
       actorId: actor ?? "system",
       action: item.op,
       result,
@@ -253,7 +253,7 @@ export async function revealCredential(prisma: PrismaClient, keyRing: SyncDeps["
     const secret = keyRing.decrypt(organisationId, org.dataKeyEnc!, c.secretEnc);
     await tx.credentialHandover.update({ where: { id }, data: { revealedAt: new Date(), revealedBy: userId, secretEnc: null } });
     await tx.auditEvent.create({
-      data: { organisationId, actorType: "user", actorId: userId, action: "credential.revealed", result: "success", targetType: "credential", targetId: id, detail: { kind: c.kind, username: c.username } },
+      data: { organisationId, actorType: "portal_user", actorId: userId, action: "credential.revealed", result: "success", targetType: "credential", targetId: id, detail: { kind: c.kind, username: c.username } },
     });
     return { kind: c.kind, username: c.username, secret };
   });

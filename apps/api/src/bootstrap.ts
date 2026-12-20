@@ -6,6 +6,7 @@ import helmet from "helmet";
 import { AppModule } from "./app.module";
 import { originCheck } from "./auth/origin-check.middleware";
 import type { AppConfig } from "./config";
+import { IntegrationErrorFilter } from "./common/errors";
 
 export async function createApp(config: AppConfig): Promise<INestApplication> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(config), {
@@ -17,6 +18,7 @@ export async function createApp(config: AppConfig): Promise<INestApplication> {
   app.use(originCheck(config.WEB_ORIGIN.split(",")));
   app.enableCors({ origin: config.WEB_ORIGIN.split(","), credentials: true });
   app.setGlobalPrefix("api");
+  app.useGlobalFilters(new IntegrationErrorFilter());
   app.enableShutdownHooks();
   return app;
 }

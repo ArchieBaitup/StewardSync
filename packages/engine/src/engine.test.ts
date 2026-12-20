@@ -97,6 +97,12 @@ describe("identity matching", () => {
     expect(m.suggestions[0]).toMatchObject({ personId: "p1", identityId: "i1", confidence: 70 });
   });
 
+  it("never re-links a pair an administrator unlinked", () => {
+    const a = person("p1", "Ann", "Lee", "ann@org.org");
+    const m = matchIdentities("m365", [a], [identity("i1", "ann@org.org")], [{ personId: "p1", cloudIdentityId: "i1", status: "unlinked", method: "admin" }]);
+    expect(m.autoLinks).toHaveLength(0);
+  });
+
   it("treats a shared email as a conflict, not a match", () => {
     const a = person("p1", "Ann", "Lee", "office@org.org");
     const b = person("p2", "Bob", "Lee", "office@org.org");

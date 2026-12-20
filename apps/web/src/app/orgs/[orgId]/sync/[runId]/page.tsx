@@ -73,7 +73,7 @@ function RunPage() {
       {retry.error ? <Alert>{retry.error}</Alert> : null}
       <Card>
         <CardBody className="flex flex-wrap items-center gap-4 text-sm">
-          {Object.entries(counts).map(([k, v]) => <span key={k}><Badge tone={statusTone(k)}>{k}</Badge> <span className="tabular-nums">{v}</span></span>)}
+          {Object.entries(counts).map(([k, v]) => <span key={k}><Badge tone={statusTone(k)}>{k === "held" ? "waiting" : k}</Badge> <span className="tabular-nums">{v}</span></span>)}
           {run.stats.eligible != null ? <span className="text-muted">{run.stats.eligible} people eligible</span> : null}
           <span className="flex-1" />
           <Select className="w-auto" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter">

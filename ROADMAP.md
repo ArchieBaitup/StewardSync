@@ -53,6 +53,7 @@ Drafts of every item are in [docs/compliance](docs/compliance/README.md). Each i
 - 2026-12-20: Approval mode (D11): ask before each change by default, approve or reject one by one, a selection or all; switch off for fully automatic syncs.
 - 2026-12-20: Two-way sync switched off (D12): the source always wins; legacy two-way mappings migrated to tag → group.
 - 2026-12-20: Public Microsoft 365 app (D13): one-time admin consent links for customers, verified tenant binding, setup and publisher-verification steps in docs/setup/platform-apps.md.
+- 2026-12-20: Simpler Automation rules page: each rule reads as one sentence with an on/off switch; the editor is three steps (who, what they get, name) with tag and group chips, a live match count and advanced options tucked away.
 
 ## Outstanding work and blockers
 

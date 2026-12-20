@@ -1,0 +1,108 @@
+// StewardSync data model. See ARCHITECTURE.md section 3.
+// Tenant-owned tables carry organisation_id and are protected by RLS
+// policies defined in the SQL migrations (not expressible in Prisma).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum OrganisationStatus {
+  active
+  suspended
+  offboarding
+}
+
+enum Role {
+  organisation_admin
+  identity_admin
+  group_manager
+  helpdesk_operator
+  read_only_auditor
+}
+
+model Organisation {
+  id        String             @id @default(uuid()) @db.Uuid
+  name      String
+  slug      String             @unique
+  status    OrganisationStatus @default(active)
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+
+  roleAssignments RoleAssignment[]
+  auditEvents     AuditEvent[]
+
+  @@map("organisation")
+}
+
+/// A person who signs in to the portal. Global (not tenant-scoped):
+/// one login can hold roles in several organisations.
+model PortalUser {
+  id          String   @id @default(uuid()) @db.Uuid
+  idp         String // "entra" | "google" | "churchsuite" | "charitysuite"
+  subject     String // stable subject (sub / oid) from the identity provider
+  email       String
+  displayName String   @map("display_name")
+  isPlatformOwner Boolean @default(false) @map("is_platform_owner")
+  disabled    Boolean  @default(false)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  roleAssignments RoleAssignment[]
+  sessions        PortalSession[]
+
+  @@unique([idp, subject])
+  @@map("portal_user")
+}
+
+model PortalSession {
+  id           String     @id @default(uuid()) @db.Uuid
+  tokenHash    String     @unique @map("token_hash") // sha256 of the opaque cookie value
+  portalUserId String     @map("portal_user_id") @db.Uuid
+  portalUser   PortalUser @relation(fields: [portalUserId], references: [id], onDelete: Cascade)
+  authTime     DateTime   @map("auth_time") @db.Timestamptz // for step-up checks
+  expiresAt    DateTime   @map("expires_at") @db.Timestamptz
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([portalUserId])
+  @@map("portal_session")
+}
+
+model RoleAssignment {
+  id             String       @id @default(uuid()) @db.Uuid
+  organisationId String       @map("organisation_id") @db.Uuid
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  portalUserId   String       @map("portal_user_id") @db.Uuid
+  portalUser     PortalUser   @relation(fields: [portalUserId], references: [id], onDelete: Cascade)
+  role           Role
+  /// Optional scope, e.g. {"groupIds": [...]} for group managers.
+  scope          Json?
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([organisationId, portalUserId, role])
+  @@index([portalUserId])
+  @@map("role_assignment")
+}
+
+/// Append-only. Never store secrets, tokens or passwords in detail.
+model AuditEvent {
+  id             BigInt       @id @default(autoincrement())
+  organisationId String       @map("organisation_id") @db.Uuid
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  actorType      String       @map("actor_type") // "portal_user" | "system" | "platform_support"
+  actorId        String?      @map("actor_id")
+  action         String
+  targetType     String?      @map("target_type")
+  targetId       String?      @map("target_id")
+  result         String // "success" | "failure" | "denied"
+  detail         Json?
+  ip             String?
+  at             DateTime     @default(now()) @db.Timestamptz
+
+  @@index([organisationId, at])
+  @@map("audit_event")
+}

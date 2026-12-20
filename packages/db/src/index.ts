@@ -24,6 +24,7 @@ export async function withTenant<T>(
   prisma: PrismaClient,
   organisationId: string,
   fn: (tx: TenantTx) => Promise<T>,
+  options: { timeoutMs?: number } = {},
 ): Promise<T> {
   if (!UUID_RE.test(organisationId)) {
     throw new Error("withTenant: organisationId must be a UUID");
@@ -31,5 +32,5 @@ export async function withTenant<T>(
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('app.org_id', ${organisationId}, true)`;
     return fn(tx);
-  });
+  }, { timeout: options.timeoutMs ?? 15_000, maxWait: 10_000 });
 }

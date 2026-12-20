@@ -27,6 +27,8 @@ export const PERMISSIONS = [
   "sync.read",
   "sync.run",
   "approvals.decide",
+  "credentials.reveal",
+  "support.manage",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -63,6 +65,7 @@ export const ROLE_PERMISSIONS: Record<RoleName, ReadonlySet<Permission>> = {
     "groups.manage",
     "licences.manage",
     "sync.run",
+    "credentials.reveal",
   ]),
   group_manager: new Set<Permission>(["organisation.read", "people.read", "groups.read", "groups.manage"]),
   helpdesk_operator: new Set<Permission>([
@@ -73,6 +76,7 @@ export const ROLE_PERMISSIONS: Record<RoleName, ReadonlySet<Permission>> = {
     "identity.password.reset",
     "identity.sessions.revoke",
     "identity.enable",
+    "credentials.reveal",
   ]),
   read_only_auditor: new Set<Permission>(READ),
 };
@@ -83,6 +87,7 @@ export const HIGH_RISK: ReadonlySet<Permission> = new Set<Permission>([
   "roles.manage",
   "integrations.manage",
   "approvals.decide",
+  "support.manage",
 ]);
 
 export const STEP_UP_MAX_AGE_SECONDS = 15 * 60;

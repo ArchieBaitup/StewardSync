@@ -14,6 +14,8 @@ export interface OrgContext {
   organisationId: string;
   roles: RoleName[];
   permission: Permission;
+  /** True when access comes from a support grant, not a role. */
+  support?: boolean;
 }
 
 declare global {

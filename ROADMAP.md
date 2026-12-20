@@ -1,40 +1,38 @@
 # StewardSync roadmap
 
-Last updated 20 December 2026.
+Last updated 20 December 2026 (whole product built).
 
 ## Phases
 
-Phases 3 to 7 together make up the **MVP** for Kidz Klub Brighton and Hove.
+On 2026-12-20, Archie asked for the whole product to be built end to end, without slice-by-slice PRs. Every phase below is now built and tested against fakes. **What's left is mostly live verification**, which needs real test accounts (see Blockers).
 
 | Phase | Scope | Status |
 |---|---|---|
-| 1. Research and feasibility | Official API review and feasibility matrix ([FEASIBILITY.md](docs/research/FEASIBILITY.md)) | ✅ Desk research done. Live checks pending. |
+| 1. Research and feasibility | [FEASIBILITY.md](docs/research/FEASIBILITY.md) | ✅ Desk research. Live checks pending. |
 | 2. Architecture | [ARCHITECTURE.md](ARCHITECTURE.md) | ✅ Agreed 2026-12-20 |
-| 3. Foundation | Monorepo, Docker Compose, Postgres with RLS, Prisma, NestJS API, Next.js shell, OIDC login, organisations, RBAC, audit log, CI | 🟡 Slice 1 done (monorepo, RLS, RBAC, audit, API, Compose, CI). Next: OIDC login, then the Next.js portal shell. |
-| 4. Source connector | CharitySuite and ChurchSuite connection wizard, connection test, contacts, users, tags, memberships, normalisation, rate limiting | ⬜ |
-| 5. Microsoft 365 (read and match) | Tenant consent, users, groups and SKUs read, **identity-matching centre**, people directory | ⬜ |
-| 6. Engine and rules | Reconciliation pipeline, rule builder (tags to create account, group, licence, alias), dry run, approvals, mass-change protection, scheduler, manual runs, M365 writes | ⬜ |
-| 7. Google Workspace | DWD setup, matching, provisioning, groups, aliases, suspend and restore, OUs, licences | ⬜ |
-| 8. Advanced sync | Bidirectional tag and group sync, photos, calendar import, SSO readiness, OneDrive pre-provisioning, Exchange DLs | ⬜ |
-| 9. Delegated admin | Helpdesk actions, session revoke, TAP and MFA (Microsoft), 2SV and backup codes (Google), password workflows | ⬜ |
-| 10. SaaS operations | Platform console, onboarding and offboarding, support-access grants, usage metrics, subscription readiness | ⬜ |
-| 11. Production readiness | Hardening, pen test, backup and restore drill, documentation set | ⬜ |
-
-Each phase ships as small PRs with tests. Destructive provider operations are only tested against mocks or an explicitly configured test tenant.
+| 3. Foundation | Monorepo, Compose, RLS, Prisma, API, portal, OIDC, RBAC, audit, CI | ✅ |
+| 4. Source connector | CharitySuite and ChurchSuite: connection test, contacts, users, tags, memberships, D5 write-back | ✅ Fakes only |
+| 5. Microsoft 365 | Consent flow, users, groups, SKUs, matching centre, people directory | ✅ Fakes only |
+| 6. Engine and rules | Planner, rule editor, dry run, approvals, mass-change protection, scheduler, writes | ✅ |
+| 7. Google Workspace | DWD, matching, provisioning, groups, aliases, suspend, OUs, licences | ✅ Fakes only |
+| 8. Advanced sync | Bidirectional tag sync, photos, calendar import, SSO readiness report, OneDrive, Exchange DLs and aliases | ✅ Fakes only. PowerShell worker image not yet built (see below). |
+| 9. Delegated admin | Helpdesk actions, session revoke, TAP and MFA, Google 2SV and backup codes, password handover | ✅ Fakes only |
+| 10. SaaS operations | Platform console, onboarding, offboarding (`delete-organisation`), support access, retention | ✅ (no billing) |
+| 11. Production readiness | Hardening, pen test, restore drill, documentation | 🟡 Docs drafted, restore tested locally. Pen test and live drill outstanding. |
 
 ## UK GDPR and compliance workstream
 
-This runs alongside the build. Every document must match what's actually built, and each one is flagged for professional legal review.
+Drafts of every item are in [docs/compliance](docs/compliance/README.md). Each is marked for professional legal review before the first live sync.
 
-| Item | When |
+| Item | Status |
 |---|---|
-| Roles analysis: customer as controller, StewardSync operator as processor (and independent controller for its own account and billing data), Microsoft, Google and hosting as sub-processors | Phase 3 |
-| Data inventory and minimisation map (which fields we cache and why) | Phase 4 |
-| DPIA template, pre-filled for Kidz Klub (children excluded by default, photos, automated provisioning) | Before the first live sync |
-| Sub-processor register (hosting, backup storage, email notifications) | Before the first live sync |
-| DPA, privacy notice, retention policy | Before the first paying customer |
-| Security overview, access control, encryption and secrets, backup and DR, vulnerability management, incident and breach response, business continuity | Phase 11 (drafts start in Phase 3) |
-| Customer docs: onboarding, permissions guide, admin guide, security and DP FAQs, offboarding | Phases 6 to 11 |
+| Roles analysis and lawful basis | Drafted ([roles.md](docs/compliance/roles.md)) |
+| Data inventory and minimisation | Matches build ([data-inventory.md](docs/compliance/data-inventory.md)) |
+| DPIA pre-filled for Kidz Klub | Drafted, needs the customer's completion and sign-off |
+| Sub-processor register | Drafted, hosting and backup providers still to choose |
+| DPA, privacy notice, retention policy | Drafted; retention is enforced in code |
+| Security overview, incident response | Drafted |
+| Customer setup guides | [docs/setup](docs/setup/README.md) |
 
 ## Completed
 
@@ -42,15 +40,47 @@ This runs alongside the build. Every document must match what's actually built, 
 
 - 2026-12-20: Phase 3 slice 1. Postgres RLS tenant isolation, RBAC roles and guard, append-only audit log, NestJS API (health, me, organisation), Docker Compose stack verified end to end, CI workflow. 18 integration tests and 6 unit tests.
 
+- 2026-12-20: Phase 3 slice 2. OIDC sign-in with PKCE, invite-only access, sessions and logout, an Origin-based CSRF check, and a `create-organisation` operator command. 36 API tests.
+
+- 2026-12-20: The whole product (Phases 4 to 10), built after Archie's "create the whole product" instruction.
+  - Runtime and worker, PowerShell worker, every API area and the Next.js portal.
+  - Full Docker Compose stack behind Caddy HTTPS, verified end to end in Docker with demo data.
+  - Encrypted backups with a tested restore.
+  - Retention, audit purge and offboarding; the SSO readiness report; rate limiting.
+  - Draft UK GDPR documents and setup guides.
+
+- 2026-12-20: Brand package (logo, palette, type, voice in `docs/brand`, plus a design system artifact), portal restyle with dark mode, and per-organisation branding.
+- 2026-12-20: Approval mode (D11): ask before each change by default, approve or reject one by one, a selection or all; switch off for fully automatic syncs.
+- 2026-12-20: Two-way sync switched off (D12): the source always wins; legacy two-way mappings migrated to tag → group.
+- 2026-12-20: Public Microsoft 365 app (D13): one-time admin consent links for customers, verified tenant binding, setup and publisher-verification steps in docs/setup/platform-apps.md.
+- 2026-12-20: Simpler Automation rules page: each rule reads as one sentence with an on/off switch; the editor is three steps (who, what they get, name) with tag and group chips, a live match count and advanced options tucked away.
+
 ## Outstanding work and blockers
 
-| Item | Blocks | Owner |
-|---|---|---|
-| CharitySuite **test** API user for Kidz Klub (or a sandbox account) | Phase 4 live testing | Archie |
-| Microsoft 365 **test tenant** (a developer tenant is fine) and Kidz Klub tenant details (P1 licence or not, SKUs) | Phase 5 live testing | Archie |
-| Google Workspace test domain and edition | Phase 7 | Archie |
-| Sample user `ical_url` from CharitySuite to inspect | Calendar design | Archie |
-| Hosting choice (UK VPS provider) and a domain name | First deployment | Archie |
+- **Archie to register and publisher-verify the StewardSync Microsoft app** (docs/setup/platform-apps.md, sections A and B). Until then, Microsoft 365 can only be tested against simulated services.
+
+**Blockers (need Archie):**
+
+| Item | Blocks |
+|---|---|
+| CharitySuite **test** API user for Kidz Klub (or a sandbox account) | Live source testing |
+| Microsoft 365 **test tenant** (a developer tenant is fine), and Kidz Klub tenant details (P1 licence or not, SKUs) | Live Microsoft testing |
+| Google Workspace test domain and edition | Live Google testing |
+| Hosting choice (UK VPS), domain name and off-site backup storage | First deployment; the sub-processor register |
+| Platform apps: Entra sign-in app, Entra provisioning app with certificate, Google OAuth client, Google service account ([platform-apps.md](docs/setup/platform-apps.md)) | First real sign-in and sync |
+| Legal review of the compliance drafts | First live sync |
+
+**Not built yet:**
+
+| Item | Notes |
+|---|---|
+| Alert emails | Settings stores the recipients, but there's no email provider. Needs a provider choice (it would be a sub-processor). |
+| CharitySuite or ChurchSuite portal sign-in (OIDC) | Needs an OAuth app in each customer account and per-organisation credentials. |
+| Custom roles, `amr`-based step-up | Step-up uses sign-in time today. |
+| Billing and subscriptions | Out of scope until pricing is decided. |
+| PowerShell worker and backup images not built in CI | They couldn't be built in the development sandbox, because its network blocks the Debian and Microsoft package mirrors. Build them once on the server: `docker compose --profile exchange --profile backup build`. |
+| Live verification of every provider call | Fakes model the documented APIs. Expect small fixes once real tenants are connected. |
+| External penetration test | Before the first paying customer. |
 
 ## Open questions
 

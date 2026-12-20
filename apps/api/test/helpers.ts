@@ -20,14 +20,22 @@ export function ownerDb(): PrismaClient {
 
 export async function resetDb(db: PrismaClient): Promise<void> {
   await db.$executeRawUnsafe(
-    `TRUNCATE audit_event, role_assignment, portal_session, portal_user, organisation RESTART IDENTITY CASCADE`,
+    `TRUNCATE audit_event, portal_invite, role_assignment, portal_session, portal_user, organisation RESTART IDENTITY CASCADE`,
   );
 }
 
-export async function startApp(): Promise<INestApplication> {
+export const WEB_ORIGIN = "http://portal.test";
+export const TEST_MASTER_KEY = Buffer.alloc(32, 7).toString("base64");
+
+export async function startApp(extraEnv: Record<string, string> = {}): Promise<INestApplication> {
   const config = loadConfig({
     ...process.env,
     NODE_ENV: "test",
+    WEB_ORIGIN,
+    PUBLIC_API_URL: "http://api.test",
+    SESSION_SECRET: "test-session-secret-that-is-long-enough-123",
+    MASTER_KEY: TEST_MASTER_KEY,
+    ...extraEnv,
     DATABASE_URL: APP_URL,
     REDIS_URL: process.env.TEST_REDIS_URL ?? "redis://localhost:6379",
   });

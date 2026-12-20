@@ -2,7 +2,7 @@ import type { INestApplication } from "@nestjs/common";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { PrismaClient } from "@stewardsync/db";
-import { makeOrg, makeUser, ownerDb, resetDb, startApp } from "./helpers";
+import { WEB_ORIGIN, makeOrg, makeUser, ownerDb, resetDb, startApp } from "./helpers";
 
 describe("API authorisation, tenant isolation and audit", () => {
   let owner: PrismaClient;
@@ -62,7 +62,7 @@ describe("API authorisation, tenant isolation and audit", () => {
   });
 
   it("forbids, and audits, actions outside the caller's role", async () => {
-    await http.patch(`/api/orgs/${orgA.id}`).set("Cookie", auditor.cookie).send({ name: "Hacked" }).expect(403);
+    await http.patch(`/api/orgs/${orgA.id}`).set("Origin", WEB_ORIGIN).set("Cookie", auditor.cookie).send({ name: "Hacked" }).expect(403);
     const org = await owner.organisation.findUniqueOrThrow({ where: { id: orgA.id } });
     expect(org.name).toBe("Org a");
     const events = await owner.auditEvent.findMany({ where: { organisationId: orgA.id } });
@@ -71,7 +71,7 @@ describe("API authorisation, tenant isolation and audit", () => {
   });
 
   it("updates the organisation and writes an audit event in the same transaction", async () => {
-    const res = await http.patch(`/api/orgs/${orgA.id}`).set("Cookie", admin.cookie).send({ name: "Kidz Klub Test" }).expect(200);
+    const res = await http.patch(`/api/orgs/${orgA.id}`).set("Origin", WEB_ORIGIN).set("Cookie", admin.cookie).send({ name: "Kidz Klub Test" }).expect(200);
     expect(res.body.name).toBe("Kidz Klub Test");
     const events = await owner.auditEvent.findMany({ where: { organisationId: orgA.id } });
     expect(events).toHaveLength(1);
@@ -80,12 +80,12 @@ describe("API authorisation, tenant isolation and audit", () => {
   });
 
   it("validates input", async () => {
-    await http.patch(`/api/orgs/${orgA.id}`).set("Cookie", admin.cookie).send({ name: "" }).expect(400);
-    await http.patch(`/api/orgs/${orgA.id}`).set("Cookie", admin.cookie).send({ name: "Fine", status: "suspended" }).expect(400);
+    await http.patch(`/api/orgs/${orgA.id}`).set("Origin", WEB_ORIGIN).set("Cookie", admin.cookie).send({ name: "" }).expect(400);
+    await http.patch(`/api/orgs/${orgA.id}`).set("Origin", WEB_ORIGIN).set("Cookie", admin.cookie).send({ name: "Fine", status: "suspended" }).expect(400);
   });
 
   it("shows each organisation only its own audit log", async () => {
-    await http.patch(`/api/orgs/${orgA.id}`).set("Cookie", admin.cookie).send({ name: "Renamed" }).expect(200);
+    await http.patch(`/api/orgs/${orgA.id}`).set("Origin", WEB_ORIGIN).set("Cookie", admin.cookie).send({ name: "Renamed" }).expect(200);
     const a = await http.get(`/api/orgs/${orgA.id}/audit`).set("Cookie", auditor.cookie).expect(200);
     const b = await http.get(`/api/orgs/${orgB.id}/audit`).set("Cookie", auditor.cookie).expect(200);
     expect(a.body).toHaveLength(1);
@@ -103,6 +103,18 @@ describe("API authorisation, tenant isolation and audit", () => {
     await owner.organisation.update({ where: { id: orgB.id }, data: { status: "suspended" } });
     const res = await http.get("/api/me").set("Cookie", auditor.cookie).expect(200);
     expect(res.body.organisations.map((o: { id: string }) => o.id)).toEqual([orgA.id]);
+  });
+
+  it("rejects state-changing requests from other origins (CSRF)", async () => {
+    await http.patch(`/api/orgs/${orgA.id}`).set("Cookie", admin.cookie).send({ name: "No origin" }).expect(403);
+    await http
+      .patch(`/api/orgs/${orgA.id}`)
+      .set("Cookie", admin.cookie)
+      .set("Origin", "https://evil.example")
+      .send({ name: "Evil" })
+      .expect(403);
+    const org = await owner.organisation.findUniqueOrThrow({ where: { id: orgA.id } });
+    expect(org.name).toBe("Org a");
   });
 
   it("reports readiness of database and redis", async () => {

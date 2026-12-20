@@ -1,0 +1,26 @@
+{
+  "name": "@stewardsync/runtime",
+  "version": "0.0.0",
+  "private": true,
+  "type": "commonjs",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@stewardsync/core": "workspace:*",
+    "@stewardsync/db": "workspace:*",
+    "@stewardsync/engine": "workspace:*",
+    "@stewardsync/integrations": "workspace:*",
+    "bullmq": "6.9.0",
+    "cron-parser": "5.10.7",
+    "ioredis": "6.2.0"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

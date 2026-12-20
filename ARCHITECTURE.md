@@ -1,0 +1,140 @@
+# StewardSync architecture
+
+Status: **Proposed, awaiting agreement** (20 December 2026). See [docs/research/FEASIBILITY.md](docs/research/FEASIBILITY.md) for the API evidence behind these choices.
+
+## 1. Components
+
+```
+                ┌───────────────┐      ┌──────────────────────┐
+ Browser ──────►│ web (Next.js) │─────►│ api (NestJS)         │
+                └───────────────┘      │  REST + RBAC + audit │
+                                       └─────────┬────────────┘
+                                                 │ enqueue
+                       ┌──────────────┐   ┌──────▼──────┐
+                       │  PostgreSQL  │◄──┤ Redis/BullMQ│
+                       │  (RLS)       │   └──┬───────┬──┘
+                       └──────▲───────┘      │       │
+                              │        ┌─────▼──┐ ┌──▼──────────────┐
+                              └────────┤ worker │ │ pwsh-worker     │
+                                       │ (Node) │ │ EXO + PnP       │
+                                       └───┬────┘ └──┬──────────────┘
+                     ChurchSuite/CharitySuite, Graph, Google APIs, Exchange Online
+```
+
+| Service | Role |
+|---|---|
+| `web` | Next.js (App Router), React, TypeScript, Tailwind, shadcn/ui. Talks only to `api`. Never holds provider tokens. |
+| `api` | NestJS. Login (OIDC), sessions, RBAC, tenant scoping, configuration, enqueuing jobs, and audit writes. |
+| `worker` | NestJS standalone app. Runs reconciliation and provider operations through BullMQ. |
+| `pwsh-worker` | A small PowerShell 7 container running Exchange Online and PnP cmdlets with certificate app-only auth. It consumes a narrow, typed job queue (`exo.setEmailAddresses`, `exo.dlMember`, `spo.requestPersonalSite`). There's no shell access from user input: each job type maps to one fixed script with validated parameters. |
+| `postgres` | PostgreSQL 16 with Row-Level Security. |
+| `redis` | Queues, rate-limit buckets and locks. |
+| `proxy` | Caddy (automatic HTTPS) in front of `web` and `api`. |
+
+**Stack decision.** We'll keep the brief's preferred stack, with two changes:
+1. **pnpm monorepo** (`apps/web`, `apps/api`, `apps/worker`, `apps/pwsh-worker`, `packages/core`, `packages/providers/*`, `packages/db`), so the sync engine and provider modules are shared libraries with their own tests.
+2. **A PowerShell sidecar.** The feasibility work shows Graph can't manage Exchange aliases or distribution lists. We use it rather than wait for the preview Exchange Admin API.
+
+## 2. Multi-tenancy
+
+- Every tenant-owned table has `organisation_id`. **Postgres RLS** policies enforce `organisation_id = current_setting('app.org_id')`. The API and worker open each unit of work in a transaction that runs `SET LOCAL app.org_id`. The app's DB role is not the table owner and has no `BYPASSRLS`, so a missing `WHERE` clause can't leak data.
+- Platform-owner screens use a separate role and connection. They see only aggregated, non-personal metrics unless a **support access grant** (time-limited, reason recorded, audited, and visible to the customer) is active.
+- Queue jobs carry `organisation_id`, and the worker sets the RLS context from it. Concurrency is limited per tenant so one customer can't starve the others.
+- Secrets use envelope encryption. Each organisation has its own data key, encrypted by a master key (env or file in v1, KMS or Vault later). Provider secrets and iCal URLs are stored encrypted. Decryption happens only in the worker.
+
+## 3. Data model (core tables)
+
+```
+organisation(id, name, slug, status, plan, region, created_at)
+source_connection(id, org, kind[churchsuite|charitysuite], base_url, client_id, secret_enc, scopes, health, last_ok_at)
+cloud_connection(id, org, kind[m365|google], tenant_ref, credential_ref, config jsonb, health)
+
+person(id, org, display_label, status[managed|unmanaged|excluded], excluded_reason)
+-- one row per real human; the anchor that matching links everything to
+source_record(id, org, connection_id, record_type[contact|user|child], external_id, person_id?, 
+              cached jsonb (minimal), image_uploaded_at, modified_at, seen_at, is_deleted)
+cloud_identity(id, org, connection_id, external_id (immutable objectId/Google id), person_id?,
+               upn_or_primary, aliases text[], account_enabled, managed_by_us bool, created_by_us bool, seen_at)
+identity_link(id, org, person_id, source_record_id | cloud_identity_id, method[saved|stable_id|admin|email|alias|suggested],
+              confidence, status[active|suggested|rejected], decided_by, decided_at)
+
+attribute_policy(id, org, attribute, authority[source|cloud|platform|configurable], target, overrides jsonb)
+username_policy(id, org, cloud_connection_id, domain, pattern, collision_strategy)
+
+source_tag(id, org, external_id, name, is_smart, ...)
+cloud_group(id, org, connection_id, external_id, type[security|m365|dl|mail_security|google], is_dynamic)
+tag_group_mapping(id, org, source_tag_id, cloud_group_id, direction[s2c|c2s|bi|manual], create_missing)
+
+rule(id, org, name, priority, enabled, trigger jsonb, conditions jsonb, actions jsonb, version)
+managed_resource(id, org, kind[membership|licence|alias|account|calendar|photo], cloud_identity_id, target_ref,
+                 owner_rule_id | owner_mapping_id, applied_at)
+-- the ledger of what WE own; removal only ever touches rows here
+
+sync_run(id, org, scope, trigger[schedule|manual|portal], status, dry_run, stats jsonb, started_at, finished_at)
+change_plan_item(id, org, run_id, op, target, before jsonb, after jsonb, reason, status, error, requires_approval)
+approval(id, org, run_id, kind[mass_change|rename|high_risk], requested_at, decided_by, decision)
+
+portal_user(id, org?, idp, subject, email, status)    -- org null = platform staff
+role_assignment(id, org, portal_user_id, role, scope jsonb)  -- scope e.g. group ids for Group Manager
+audit_event(id, org, actor, action, target, result, detail jsonb, ip, at)  -- append-only, no secrets
+```
+
+The `cached` columns hold only what matching and rules need (names, emails, tag ids and the image timestamp). We don't replicate the source database.
+
+## 4. Identity matching
+
+Matching is its own stage, and its output is **links**, never changes.
+
+Order of precedence:
+1. **Existing active link** (stable external IDs on both sides). Never re-evaluated automatically.
+2. **Administrator decision.** Approved or rejected pairs are remembered.
+3. **Exact email**: source `email` equals cloud UPN, primary SMTP or an alias. Auto-links only if it's unique on both sides.
+4. **Configurable attribute** (for example an employee ID custom field mapped to `employeeId`). Auto-links only if unique.
+5. **Suggestions** (name similarity, the personal email stored on the cloud account): *suggestion only*, with a confidence score. **Never auto-linked.**
+
+A record linked to more than one cloud identity per provider, or two people claiming one identity, becomes a **conflict** for review. "Intentionally unmanaged" is a person status that rules skip. Linking never renames anything. Renames are a separate, explicitly approved change-plan item.
+
+## 5. Synchronisation engine
+
+Desired-state reconciliation for each organisation, run by the scheduler (twice daily by default), from the portal (one person, one group or everything), or by retries.
+
+```
+fetch source ─► completeness check ─► normalise ─► match ─► evaluate rules
+   ─► desired state ─► fetch actual cloud state ─► diff ─► change plan
+   ─► safety gates ─► execute (idempotent ops, per-provider rate limits) ─► verify ─► ledger + audit
+```
+
+- **Completeness check:** abort if the source returns zero or far fewer records than last time, if a mapped tag is missing, or if any page failed. Removals are never computed from partial data.
+- **Safety gates:** if the destructive operations (disable, licence removal, membership removal) exceed a threshold (for example 10% of managed people or N absolute), the destructive part is held for an **approval** while additive changes go ahead.
+- **Ownership:** removals act only on `managed_resource` rows. A member added by hand isn't in the ledger, so it's never removed.
+- **Loop prevention:** bidirectional mappings record the last value written by us and its origin. A change that matches our own last write is ignored. Per-mapping direction decides the winner when both sides change.
+- **Idempotency:** each plan item has a deterministic key (`org:op:target:value`). Execution checks actual state first. Retries use exponential backoff and respect `Retry-After`.
+- **Dry run:** the same pipeline, which stops after "change plan" and shows it in the portal.
+- **Offboarding default:** remove rule-owned memberships and licences, then disable (or suspend in Google). We never delete accounts, mailboxes or OneDrive data automatically.
+
+Provider modules implement one interface (`listUsers`, `getUser`, `createUser`, `updateUser`, `setEnabled`, `listGroups`, `addMember`, `removeMember`, `assignLicence`, `setAliases`, `setPhoto` and so on), with a capability map so the engine knows, for example, that DL membership goes to the PowerShell worker and that smart tags are read-only.
+
+## 6. Authentication and authorisation
+
+- **Portal login** only through OIDC: Microsoft Entra (multi-tenant), Google, and ChurchSuite or CharitySuite OIDC (users only, not contacts or children). We keep no local passwords. MFA is enforced by the identity provider, and we check the `amr` claim where it's available for step-up on high-risk actions.
+- Sessions are httpOnly, Secure, SameSite=Lax cookies with server-side session records. CSRF tokens are used on mutations. Rate limiting is applied by IP and by user.
+- **Roles:** Platform Owner, Organisation Administrator, Identity Administrator, Group Manager (scoped to groups), Helpdesk Operator, Read-Only Auditor, and Custom (a permission set). Permissions are fine-grained strings (`identity.disable`, `mfa.tap.create` and so on) checked in a NestJS guard together with the tenant scope.
+- **Attribute authority** is enforced in the API. If the source owns `name`, the edit endpoint refuses and says "change this in CharitySuite".
+- **High-risk actions** (MFA method removal, TAP, 2SV off, bulk disable, rename) need a recent strong authentication and a typed reason, and are always audited.
+
+### Provider credentials (least privilege)
+
+- **Microsoft:** one multi-tenant Entra app for StewardSync. Each customer grants admin consent. We use certificate credentials. Application permissions: `User.ReadWrite.All`, `Group.ReadWrite.All`, `GroupMember.ReadWrite.All`, `Organization.Read.All`, `LicenseAssignment.ReadWrite.All`, `ProfilePhoto.ReadWrite.All`, `UserAuthenticationMethod.ReadWrite.All` (optional, used only if MFA features are on), `Calendars.ReadWrite` (optional), `Exchange.ManageAsApp` plus the Exchange Recipient Administrator role, and SharePoint `Sites.FullControl.All` only if OneDrive pre-provisioning is on. The onboarding wizard shows each permission and why it's needed. Optional features ask for permissions separately.
+- **Google:** a StewardSync service account with domain-wide delegation, authorised by the customer for listed scopes, impersonating a customer-created admin with a **custom admin role** (users, groups, OUs, licences). Calendar scope is optional.
+- **Source:** a customer-created API user with only the scopes it needs (`addressbook.read`, `addressbook.write` if write-back is on, `users.read`, `account`).
+
+## 7. Deployment
+
+- `docker compose up` brings up proxy, web, api, worker, pwsh-worker, postgres and redis. Configuration comes from `.env` (a template is provided). Every service has a health check. Prisma migrations run as a one-shot `migrate` service before the API starts.
+- Volumes: postgres data, the master-key file (if not using KMS), and Caddy certificates.
+- **Backups:** nightly encrypted `pg_dump` to S3-compatible storage in the UK, plus a documented restore drill. Redis is treated as rebuildable.
+- **Hosting target:** a UK VPS at first. Images are stateless, so a later move to managed Postgres and a container platform is straightforward.
+
+## 8. Open architecture questions
+
+See ROADMAP.md, section "Open questions".

@@ -51,6 +51,7 @@ Drafts of every item are in [docs/compliance](docs/compliance/README.md). Each i
 
 - 2026-12-20: Brand package (logo, palette, type, voice in `docs/brand`, plus a design system artifact), portal restyle with dark mode, and per-organisation branding.
 - 2026-12-20: Approval mode (D11): ask before each change by default, approve or reject one by one, a selection or all; switch off for fully automatic syncs.
+- 2026-12-20: Two-way sync switched off (D12): the source always wins; legacy two-way mappings migrated to tag → group.
 
 ## Outstanding work and blockers
 

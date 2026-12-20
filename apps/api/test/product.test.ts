@@ -184,9 +184,11 @@ describe("product API", () => {
   it("refuses to write into smart tags and dynamic groups", async () => {
     await owner.cloudGroup.create({ data: { organisationId: org.id, provider: "m365", externalId: "g-dyn", name: "All staff (dynamic)", groupType: "security", isDynamic: true } });
     await owner.cloudGroup.create({ data: { organisationId: org.id, provider: "m365", externalId: "g-vol", name: "Volunteers", groupType: "security" } });
-    await as(admin).post("/mappings", { sourceTagExternalId: "11", provider: "m365", cloudGroupExternalId: "g-vol", direction: "bidirectional" }).expect(400);
+    await as(admin).post("/mappings", { sourceTagExternalId: "11", provider: "m365", cloudGroupExternalId: "g-vol", direction: "cloud_to_source" }).expect(400);
     await as(admin).post("/mappings", { sourceTagExternalId: "10", provider: "m365", cloudGroupExternalId: "g-dyn" }).expect(400);
-    await as(admin).post("/mappings", { sourceTagExternalId: "10", provider: "m365", cloudGroupExternalId: "g-vol", direction: "bidirectional" }).expect(201);
+    // Two-way sync is switched off (D12).
+    await as(admin).post("/mappings", { sourceTagExternalId: "10", provider: "m365", cloudGroupExternalId: "g-vol", direction: "bidirectional" }).expect(400);
+    await as(admin).post("/mappings", { sourceTagExternalId: "10", provider: "m365", cloudGroupExternalId: "g-vol" }).expect(201);
   });
 
   it("validates schedules and keeps the last administrator", async () => {

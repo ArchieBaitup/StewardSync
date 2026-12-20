@@ -13,7 +13,8 @@ const MappingBody = z
     sourceTagExternalId: z.string().min(1).max(40),
     provider: z.enum(["m365", "google"]),
     cloudGroupExternalId: z.string().min(1).max(200).nullable().default(null),
-    direction: z.enum(["source_to_cloud", "cloud_to_source", "bidirectional", "manual"]).default("source_to_cloud"),
+    // Two-way sync is switched off (D12); the source always wins.
+    direction: z.enum(["source_to_cloud", "cloud_to_source", "manual"]).default("source_to_cloud"),
     createMissing: z.boolean().default(false),
     groupName: z.string().trim().min(2).max(120).nullable().default(null),
     groupType: z.enum(["security", "m365", "google"]).nullable().default(null),
@@ -106,7 +107,7 @@ export class DirectoryController {
   private async check(tx: Parameters<Parameters<PrismaService["tenant"]>[1]>[0], b: z.infer<typeof MappingBody>) {
     const tag = await tx.sourceTag.findFirst({ where: { externalId: b.sourceTagExternalId } });
     if (!tag) throw new BadRequestException("That tag hasn't been imported. Run a sync first.");
-    if (tag.isSmart && (b.direction === "cloud_to_source" || b.direction === "bidirectional")) {
+    if (tag.isSmart && b.direction === "cloud_to_source") {
       throw new BadRequestException(`"${tag.name}" is a smart tag, so StewardSync can't add people to it. Use "source to cloud" instead.`);
     }
     if (b.cloudGroupExternalId) {

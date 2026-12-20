@@ -86,6 +86,7 @@ export interface EngineMapping {
   sourceTagExternalId: string;
   provider: CloudProvider;
   cloudGroupExternalId: string | null;
+  /** "bidirectional" is legacy (D12): planned exactly like "source_to_cloud". */
   direction: "source_to_cloud" | "cloud_to_source" | "bidirectional" | "manual";
   createMissing: boolean;
   groupName: string | null;

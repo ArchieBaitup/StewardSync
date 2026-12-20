@@ -22,13 +22,13 @@ Small charities keep their people in CharitySuite or ChurchSuite, but create, ch
 8. **Audit everything**, and show sync health.
 9. Run with Docker on a UK VPS.
 
-Originally out of v1, but built anyway (Archie asked for the whole product on 2026-12-20): cloud-to-source and bidirectional tag sync, calendar import, OneDrive pre-provisioning, MFA and helpdesk actions, the SSO readiness report, and the platform console with support access. Still not built: billing, alert emails and CharitySuite or ChurchSuite portal sign-in (see ROADMAP.md).
+Originally out of v1, but built anyway (Archie asked for the whole product on 2026-12-20): cloud-to-source tag sync (two-way sync was later switched off, D12), calendar import, OneDrive pre-provisioning, MFA and helpdesk actions, the SSO readiness report, and the platform console with support access. Still not built: billing, alert emails and CharitySuite or ChurchSuite portal sign-in (see ROADMAP.md).
 
 ## 3. Non-negotiable principles
 
 From the brief, section 2:
 
-- **Source is authoritative by default**, with ownership set per attribute and configurable exceptions.
+- **Source is authoritative by default**, with ownership set per attribute and configurable exceptions. Sync is one way (D12): with no reliable timestamp to say which side is newer, the source always wins.
 - **Existing identities are preserved.** We never rename UPNs, primary addresses or aliases on linked accounts unless an administrator explicitly approves it. Naming policy applies only to accounts we create.
 - **Automation first.** The portal exists for exceptions and oversight.
 - **Least privilege.** Staff never need Global Admin or Super Admin, and our own RBAC governs actions.
@@ -67,8 +67,9 @@ From the brief, section 2:
 | D9 | Brand: StewardSync green `#0F5C4D` with amber `#F2A541`, Manrope and Inter, automatic dark mode ([docs/brand](docs/brand/README.md)). | Archie asked for a modern brand package. | 2026-12-20 |
 | D10 | Organisations can set a display name, an accent colour (auto-adjusted for AA contrast in both themes) and a raster logo (PNG, JPEG or WebP ≤256 KB, no SVG). "Powered by StewardSync" always shows. | Archie asked for custom branding; the limits keep it readable and safe. | 2026-12-20 |
 | D11 | **Approval mode.** By default ("ask before each change") every real sync holds all its planned changes; an administrator approves or rejects them one by one, a selection or all at once. Switched off ("automatic"), syncs apply changes straight away and only the mass-change and rule-level gates hold anything. Changing the mode needs `approvals.decide` and a recent sign-in. A newer sync replaces changes still waiting on an older one. | Archie asked for an approval step that can be turned off for full automation. | 2026-12-20 |
+| D12 | **No two-way sync.** The source always wins. "Both ways" tag/group mappings are removed (existing ones become tag → group). Cloud changes are never copied back, except the D5 email write-back and explicit group → tag mappings. | Archie: with no source of truth (date or time stamp), always prefer source to IdP. Neither Graph nor Google exposes a reliable per-attribute modified time. | 2026-12-20 |
 
-Decisions D1 to D8 were **agreed by Archie on 2026-12-20**, with D5 amended. D9 and D10 follow Archie's branding request the same day, and D11 Archie's approval-mode request.
+Decisions D1 to D8 were **agreed by Archie on 2026-12-20**, with D5 amended. D9 and D10 follow Archie's branding request the same day, D11 Archie's approval-mode request, and D12 Archie's request to turn off two-way sync.
 
 ## 6. Implementation status
 

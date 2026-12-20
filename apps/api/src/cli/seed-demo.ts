@@ -39,7 +39,7 @@ async function main() {
     { organisationId: org.id, provider: "m365", externalId: "g-all", name: "All staff (dynamic)", groupType: "security", isDynamic: true, memberIds: [] },
   ] });
   const rule = await db.rule.create({ data: { organisationId: org.id, name: "Volunteer accounts", description: "Everyone tagged Volunteers gets a Microsoft 365 account in the Volunteers group.", priority: 10, conditions: { all: [{ type: "tag", tagId: "10", op: "has" }] }, actions: [{ type: "ensure_account", provider: "m365", createIfMissing: true }, { type: "add_to_group", provider: "m365", groupId: "g-vol" }, { type: "write_back_email", provider: "m365" }] } });
-  await db.tagGroupMapping.create({ data: { organisationId: org.id, sourceTagExternalId: "11", provider: "m365", cloudGroupExternalId: "g-lead", direction: "bidirectional" } });
+  await db.tagGroupMapping.create({ data: { organisationId: org.id, sourceTagExternalId: "11", provider: "m365", cloudGroupExternalId: "g-lead", direction: "source_to_cloud" } });
 
   for (let i = 0; i < 20; i++) {
     const first = FIRST[i]!;

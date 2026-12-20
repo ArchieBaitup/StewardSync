@@ -20,7 +20,7 @@ interface Mapping { id: string; sourceTagExternalId: string; provider: string; c
 const DIRECTIONS: Record<string, string> = {
   source_to_cloud: "Tag → group (source decides)",
   cloud_to_source: "Group → tag (cloud decides)",
-  bidirectional: "Both ways",
+  bidirectional: "Tag → group (source decides)",
   manual: "Paused (manage by hand)",
 };
 
@@ -105,7 +105,7 @@ function NewMapping({ tags, groups, onSaved }: { tags: Tag[]; groups: Group[]; o
         <Field label="Group">
           {create ? <Input placeholder="New group name" value={groupNameValue} onChange={(e) => setGroupName(e.target.value)} /> : <Select value={group} onChange={(e) => setGroup(e.target.value)}><option value="">Choose…</option>{groups.filter((g) => g.provider === provider && !g.isDynamic).map((g) => <option key={g.externalId} value={g.externalId}>{g.name}</option>)}</Select>}
         </Field>
-        <Field label="Direction" hint={smart ? "Smart tags can only flow tag → group." : undefined}><Select value={direction} onChange={(e) => setDirection(e.target.value)}>{Object.entries(DIRECTIONS).filter(([k]) => !smart || k === "source_to_cloud" || k === "manual").map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
+        <Field label="Direction" hint={smart ? "Smart tags can only flow tag → group." : undefined}><Select value={direction} onChange={(e) => setDirection(e.target.value)}>{Object.entries(DIRECTIONS).filter(([k]) => k !== "bidirectional").filter(([k]) => !smart || k === "source_to_cloud" || k === "manual").map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
         <div className="md:col-span-4 flex flex-wrap items-center justify-between gap-3">
           <Checkbox label="Create a new group" checked={create} onChange={(e) => setCreate(e.target.checked)} />
           <Button variant="primary" disabled={!tag || (!create && !group) || (create && groupNameValue.trim().length < 2)} pending={save.pending} onClick={() => save.run()}>Add mapping</Button>

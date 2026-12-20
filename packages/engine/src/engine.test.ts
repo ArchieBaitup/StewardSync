@@ -261,7 +261,7 @@ describe("planning", () => {
     expect(dyn.warnings.join()).toMatch(/dynamic/);
   });
 
-  it("bidirectional mappings don't loop and follow removals from either side", () => {
+  it("a legacy two-way mapping acts one way: the source tag wins", () => {
     const mapping: EngineMapping = { id: "m2", sourceTagExternalId: "30", provider: "m365", cloudGroupExternalId: "g-lead", direction: "bidirectional", createMissing: false, groupName: null, groupType: null, enabled: true };
     const p1 = person("p1", "A", "One", null, ["30"]); // in tag, not in group, never synced -> add to group
     const p2 = person("p2", "B", "Two", null, []); // in group, not in tag, never synced -> add to tag
@@ -271,7 +271,9 @@ describe("planning", () => {
     const tags = [{ externalId: "30", name: "Leadership", isSmart: false, memberContactIds: ["cp1"] }];
     const ledger: ManagedEntry[] = [{ provider: "m365", kind: "mapping_pair", subjectRef: "ext-i3", targetRef: "m2", ownerType: "mapping", ownerId: "m2", value: null, lostEligibilityAt: null }];
     const r = planChanges(input({ rules: [], mappings: [mapping], people: [p1, p2, p3], identities: ids, groups, tags, ledger }));
-    expect(r.changes.map((c) => `${c.op}:${c.personId}`).sort()).toEqual(["add_group_member:p1", "add_tag_member:p2", "remove_group_member:p3"]);
+    // p1 is added to the group; nothing is ever written back to the tag.
+    expect(r.changes.map((c) => `${c.op}:${c.personId}`).sort()).toEqual(["add_group_member:p1"]);
+    expect(r.changes.some((c) => c.provider === "source")).toBe(false);
   });
 
   it("validates rules", () => {

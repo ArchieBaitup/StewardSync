@@ -37,7 +37,7 @@ const ATTRS: { id: string; label: string; options: string[] }[] = [
   { id: "aliases", label: "Aliases", options: ["platform", "cloud"] },
   { id: "licences", label: "Licences", options: ["platform", "cloud"] },
 ];
-const AUTH_LABEL: Record<string, string> = { source: "Source system wins", cloud: "Leave as it is in the cloud", platform: "StewardSync rules" };
+const AUTH_LABEL: Record<string, string> = { source: "Source system wins", cloud: "Don't update it", platform: "StewardSync rules" };
 const DEFAULTS: Record<string, string> = { firstName: "source", lastName: "source", displayName: "source", photo: "source", username: "cloud", aliases: "platform", licences: "platform" };
 
 /** "0 6 * * *" <-> "06:00" for the simple daily schedule editor. */
@@ -135,7 +135,7 @@ export default function SettingsPage() {
           </CardBody>
         </Card>
         <Card>
-          <CardHeader title="Which system wins" description="For each detail, choose whether the source system keeps the cloud account up to date. Usernames are never changed." />
+          <CardHeader title="Which system wins" description="Sync is one way: CharitySuite or ChurchSuite is the source of truth, and cloud changes are never copied back. Choose which details it keeps up to date. Usernames are never changed." />
           <CardBody className="grid gap-3 md:grid-cols-2">
             {ATTRS.map((a) => (
               <Field key={a.id} label={a.label}>

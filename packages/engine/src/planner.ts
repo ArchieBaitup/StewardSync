@@ -323,7 +323,9 @@ export function planChanges(input: PlanInput): PlanResult {
       const inTag = tagMembers.has(person.contact.externalId);
       const inGroup = identity ? groupMembers.has(identity.externalId) : false;
 
-      if (m.direction === "source_to_cloud" && inTag) {
+      // Two-way sync is off (D12): a legacy "bidirectional" mapping behaves as
+      // tag -> group, so the source always wins.
+      if ((m.direction === "source_to_cloud" || m.direction === "bidirectional") && inTag) {
         const k = `${m.provider}|${ref}|${groupRef}`;
         if (!wantMember.has(k)) wantMember.set(k, { owner, reason: `tag "${tag.name}"`, personId: person.personId });
       }
@@ -331,18 +333,6 @@ export function planChanges(input: PlanInput): PlanResult {
         if (inGroup && !inTag) planTagAdd(tag, person, m, `member of "${group?.name}"`);
         const led = ledgerByKey.get(key("source", "source_tag", person.contact.externalId, tag.externalId));
         if (!inGroup && inTag && led?.ownerType === "mapping" && led.ownerId === m.id) planTagRemove(tag, person, m, `no longer in "${group?.name}"`);
-      }
-      if (m.direction === "bidirectional" && identity) {
-        const pair = ledgerByKey.get(key(m.provider, "mapping_pair", identity.externalId, m.id));
-        if (inTag && !inGroup) {
-          if (pair) planTagRemove(tag, person, m, `removed from "${group?.name}"`);
-          else wantMember.set(`${m.provider}|${ref}|${groupRef}`, { owner, reason: `tag "${tag.name}"`, personId: person.personId });
-        } else if (!inTag && inGroup) {
-          if (pair) planMemberRemove(m.provider, identity.externalId, groupRef!, person.personId, `removed from tag "${tag.name}"`);
-          else planTagAdd(tag, person, m, `member of "${group?.name}"`);
-        } else if (inTag && inGroup && !pair) {
-          push({ op: "link_identity", provider: m.provider, personId: person.personId, target: { pairMappingId: m.id, identityId: identity.externalId }, reason: `In sync for "${tag.name}"`, destructive: false, owner, idempotencyKey: key("pair", m.id, identity.externalId) });
-        }
       }
     }
   }

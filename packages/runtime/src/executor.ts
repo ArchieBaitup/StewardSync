@@ -224,7 +224,7 @@ async function executeItem(
       const group = await t((tx) => tx.cloudGroup.findFirst({ where: { provider: p as "m365", externalId: groupId } }));
       const isExchangeGroup = p === "m365" && (group?.groupType === "distribution" || group?.groupType === "mail_security");
       if (item.op === "add_group_member") {
-        if (isExchangeGroup) await deps.runPwsh({ type: "exo.dlAddMember", tenantId: clients.m365Config!.tenantId, group: group!.email ?? groupId, member: ident.username });
+        if (isExchangeGroup) await deps.runPwsh({ type: "exo.dlAddMember", ...exoTarget(clients), group: group!.email ?? groupId, member: ident.username });
         else if (c.m365) await c.m365.addGroupMember(groupId, ident.externalId);
         else await c.google!.addGroupMember(groupId, ident.externalId);
         await t(async (tx) => {
@@ -236,7 +236,7 @@ async function executeItem(
           if (group) await tx.cloudGroup.update({ where: { id: group.id }, data: { memberIds: [...new Set([...group.memberIds, ident.externalId])] } });
         });
       } else {
-        if (isExchangeGroup) await deps.runPwsh({ type: "exo.dlRemoveMember", tenantId: clients.m365Config!.tenantId, group: group!.email ?? groupId, member: ident.username });
+        if (isExchangeGroup) await deps.runPwsh({ type: "exo.dlRemoveMember", ...exoTarget(clients), group: group!.email ?? groupId, member: ident.username });
         else if (c.m365) await c.m365.removeGroupMember(groupId, ident.externalId);
         else await c.google!.removeGroupMember(groupId, ident.externalId);
         await t(async (tx) => {
@@ -254,7 +254,7 @@ async function executeItem(
       const add = item.op === "add_alias";
       if (c.m365) {
         if (!clients.m365Config?.exchangeEnabled) throw new IntegrationError("Exchange Online management is not enabled for this organisation, so aliases can't be changed.", "exchange_disabled");
-        await deps.runPwsh({ type: add ? "exo.addAlias" : "exo.removeAlias", tenantId: clients.m365Config.tenantId, identity: ident.username, address: target.address });
+        await deps.runPwsh({ type: add ? "exo.addAlias" : "exo.removeAlias", ...exoTarget(clients), identity: ident.username, address: target.address });
       } else if (add) await c.google!.addAlias(ident.externalId, target.address);
       else await c.google!.removeAlias(ident.externalId, target.address);
       await t(async (tx) => {
@@ -352,7 +352,7 @@ async function executeItem(
       const cfg = clients.m365Config;
       if (!cfg?.sharepointAdminUrl) throw new IntegrationError("Set the SharePoint admin URL in the Microsoft 365 integration to pre-provision OneDrive.", "no_spo_url");
       const ident = await t((tx) => resolveIdentity(tx, "m365", target.identityRef));
-      await deps.runPwsh({ type: "spo.requestPersonalSite", tenantId: cfg.tenantId, sharepointAdminUrl: cfg.sharepointAdminUrl, userPrincipalNames: [ident.username] });
+      await deps.runPwsh({ type: "spo.requestPersonalSite", ...exoTarget(clients), sharepointAdminUrl: cfg.sharepointAdminUrl, userPrincipalNames: [ident.username] });
       return { requested: ident.username };
     }
     default:
@@ -373,6 +373,13 @@ export async function storeCredential(tx: TenantTx, deps: { platform: PlatformCo
       expiresAt: new Date(Date.now() + 7 * 86400_000),
     },
   });
+}
+
+/** Tenant fields every PowerShell job needs. */
+function exoTarget(clients: OrgClients): { tenantId: string; organization: string } {
+  const cfg = requireClient(clients.m365Config, "Microsoft 365");
+  if (!cfg.initialDomain) throw new IntegrationError("The Microsoft 365 connection doesn't know the tenant's .onmicrosoft.com domain yet. Test the connection again in Integrations.", "no_initial_domain");
+  return { tenantId: cfg.tenantId, organization: cfg.initialDomain };
 }
 
 export function hashOf(s: string): string {

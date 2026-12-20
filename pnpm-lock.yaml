@@ -94,6 +94,50 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@22.20.8)(vite@8.4.4(@types/node@22.20.8)(jiti@2.7.0))
 
+  apps/pwsh-worker:
+    dependencies:
+      '@stewardsync/integrations':
+        specifier: workspace:*
+        version: link:../../packages/integrations
+      bullmq:
+        specifier: 6.9.0
+        version: 6.9.0(ioredis@6.2.0)(pg@8.23.1)
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.8
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@22.20.8)(vite@8.4.4(@types/node@22.20.8)(jiti@2.7.0))
+
+  apps/worker:
+    dependencies:
+      '@stewardsync/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@stewardsync/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+      bullmq:
+        specifier: 6.9.0
+        version: 6.9.0(ioredis@6.2.0)(pg@8.23.1)
+      ioredis:
+        specifier: 6.2.0
+        version: 6.2.0
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.8
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@22.20.8)(vite@8.4.4(@types/node@22.20.8)(jiti@2.7.0))
+
   packages/core:
     devDependencies:
       typescript:

@@ -95,11 +95,16 @@ export class M365Client {
     return out;
   }
 
-  async testConnection(): Promise<{ organisationName: string | null; verifiedDomains: string[] }> {
+  async testConnection(): Promise<{ organisationName: string | null; verifiedDomains: string[]; initialDomain: string | null }> {
     const org = await this.req<{ value: Raw[] }>("/organization?$select=displayName,verifiedDomains");
     const o = org.value[0] ?? {};
     await this.req("/users?$top=1&$select=id");
-    return { organisationName: o.displayName ?? null, verifiedDomains: (o.verifiedDomains ?? []).map((d: Raw) => d.name) };
+    const domains: Raw[] = o.verifiedDomains ?? [];
+    return {
+      organisationName: o.displayName ?? null,
+      verifiedDomains: domains.map((d) => d.name),
+      initialDomain: domains.find((d) => d.isInitial)?.name ?? null,
+    };
   }
 
   async snapshot(): Promise<CloudSnapshot> {

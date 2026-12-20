@@ -8,18 +8,20 @@
 export const PWSH_QUEUE = "pwsh";
 
 export type PwshJob =
-  | { type: "exo.addAlias"; tenantId: string; identity: string; address: string }
-  | { type: "exo.removeAlias"; tenantId: string; identity: string; address: string }
-  | { type: "exo.getMailbox"; tenantId: string; identity: string }
-  | { type: "exo.dlAddMember"; tenantId: string; group: string; member: string }
-  | { type: "exo.dlRemoveMember"; tenantId: string; group: string; member: string }
-  | { type: "spo.requestPersonalSite"; tenantId: string; sharepointAdminUrl: string; userPrincipalNames: string[] };
+  | { type: "exo.addAlias"; tenantId: string; organization: string; identity: string; address: string }
+  | { type: "exo.removeAlias"; tenantId: string; organization: string; identity: string; address: string }
+  | { type: "exo.getMailbox"; tenantId: string; organization: string; identity: string }
+  | { type: "exo.dlAddMember"; tenantId: string; organization: string; group: string; member: string }
+  | { type: "exo.dlRemoveMember"; tenantId: string; organization: string; group: string; member: string }
+  | { type: "spo.requestPersonalSite"; tenantId: string; organization: string; sharepointAdminUrl: string; userPrincipalNames: string[] };
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAILISH = /^[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 
 export function validatePwshJob(job: PwshJob): void {
   if (!GUID.test(job.tenantId)) throw new Error("Invalid tenant id");
+  // Exchange app-only auth needs the tenant's primary .onmicrosoft.com domain.
+  if (!/^[a-z0-9-]+\.onmicrosoft\.com$/i.test(job.organization)) throw new Error("Invalid organization domain");
   switch (job.type) {
     case "exo.addAlias":
     case "exo.removeAlias":

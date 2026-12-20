@@ -188,8 +188,9 @@ describe("iCal", () => {
 describe("PowerShell job validation", () => {
   const tenantId = "11111111-2222-3333-4444-555555555555";
   it("accepts valid jobs and rejects injection attempts", () => {
-    expect(() => validatePwshJob({ type: "exo.addAlias", tenantId, identity: "a@b.org", address: "x@b.org" })).not.toThrow();
-    expect(() => validatePwshJob({ type: "exo.addAlias", tenantId, identity: "a@b.org; Remove-Mailbox", address: "x@b.org" })).toThrow();
-    expect(() => validatePwshJob({ type: "spo.requestPersonalSite", tenantId, sharepointAdminUrl: "https://evil.com", userPrincipalNames: ["a@b.org"] })).toThrow();
+    expect(() => validatePwshJob({ type: "exo.addAlias", tenantId, organization: "kk.onmicrosoft.com", identity: "a@b.org", address: "x@b.org" })).not.toThrow();
+    expect(() => validatePwshJob({ type: "exo.addAlias", tenantId, organization: "kk.onmicrosoft.com", identity: "a@b.org; Remove-Mailbox", address: "x@b.org" })).toThrow();
+    expect(() => validatePwshJob({ type: "exo.addAlias", tenantId, organization: "evil.com", identity: "a@b.org", address: "x@b.org" })).toThrow();
+    expect(() => validatePwshJob({ type: "spo.requestPersonalSite", tenantId, organization: "kk.onmicrosoft.com", sharepointAdminUrl: "https://evil.com", userPrincipalNames: ["a@b.org"] })).toThrow();
   });
 });

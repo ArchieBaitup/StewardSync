@@ -1,0 +1,21 @@
+{
+  "name": "@stewardsync/pwsh-worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/main.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@stewardsync/integrations": "workspace:*",
+    "bullmq": "6.9.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

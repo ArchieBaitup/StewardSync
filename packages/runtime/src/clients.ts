@@ -6,7 +6,7 @@ export interface OrgClients {
   source: ChurchSuiteClient | null;
   m365: M365Client | null;
   google: GoogleClient | null;
-  m365Config: { tenantId: string; defaultUsageLocation: string; sharepointAdminUrl: string | null; exchangeEnabled: boolean } | null;
+  m365Config: { tenantId: string; defaultUsageLocation: string; sharepointAdminUrl: string | null; exchangeEnabled: boolean; initialDomain: string | null } | null;
   googleConfig: { adminEmail: string; domain: string } | null;
 }
 
@@ -37,7 +37,7 @@ export async function buildClients(
     const cfg = (c.config ?? {}) as Record<string, string>;
     if (c.kind === "m365" && platform.m365App) {
       m365 = new M365Client(platform.m365App, c.tenantRef, opts);
-      m365Config = { tenantId: c.tenantRef, defaultUsageLocation: cfg.defaultUsageLocation ?? "GB", sharepointAdminUrl: cfg.sharepointAdminUrl ?? null, exchangeEnabled: c.features.includes("exchange") };
+      m365Config = { tenantId: c.tenantRef, defaultUsageLocation: cfg.defaultUsageLocation ?? "GB", sharepointAdminUrl: cfg.sharepointAdminUrl ?? null, exchangeEnabled: c.features.includes("exchange"), initialDomain: cfg.initialDomain ?? null };
     }
     if (c.kind === "google" && platform.googleServiceAccount && cfg.adminEmail) {
       google = new GoogleClient(platform.googleServiceAccount, cfg.adminEmail, c.tenantRef || "my_customer", opts);

@@ -60,17 +60,17 @@ From the brief, section 2:
 | D2 | Reconciliation is the primary sync model, not webhooks. | The source has no webhooks or modified-since filter. | 2026-12-20 |
 | D3 | A PowerShell sidecar handles Exchange aliases, distribution lists and OneDrive pre-provisioning. | Graph can't do these. The Exchange Admin API is in preview and limited. | 2026-12-20 |
 | D4 | Calendar sync imports events into a dedicated calendar rather than subscribing. | Neither Graph nor the Google Calendar API can subscribe a user to an ICS URL. | 2026-12-20 |
-| D5 | Writing the new cloud address back to the source defaults to a custom field, not the contact's main `email`. | The contact has a single email, and overwriting it loses the personal address. User login emails can't be written. | 2026-12-20 |
+| D5 | When a new cloud account is created, its address is written to the contact's main `email`. The previous personal address is first saved as a contact note (`POST /addressbook/contacts/{id}/notes`). Both steps are audited, and if the note fails the email isn't changed. | Archie's choice: the organisation address becomes the main contact email without losing the personal one. User login emails can't be written. | 2026-12-20 |
 | D6 | SSO is a readiness report, not automation. | ChurchSuite SSO is enabled per user in its UI, with no API. | 2026-12-20 |
 | D7 | Postgres RLS for tenant isolation. | Defence in depth beyond app-layer filters. | 2026-12-20 |
 | D8 | Portal login via OIDC only (Entra, Google, ChurchSuite or CharitySuite users). | No password storage, and MFA comes from the identity provider. | 2026-12-20 |
 
-Decisions D1 to D8 are **proposed** until the architecture is agreed.
+Decisions D1 to D8 were **agreed by Archie on 2026-12-20**, with D5 amended.
 
 ## 6. Implementation status
 
 | Area | Status |
 |---|---|
 | Research and feasibility | Done (desk research). Live-tenant checks outstanding. |
-| Architecture | Proposed, awaiting review |
+| Architecture | Agreed 2026-12-20 |
 | Code | Not started |

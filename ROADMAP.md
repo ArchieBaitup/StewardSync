@@ -9,7 +9,7 @@ Phases 3 to 7 together make up the **MVP** for Kidz Klub Brighton and Hove.
 | Phase | Scope | Status |
 |---|---|---|
 | 1. Research and feasibility | Official API review and feasibility matrix ([FEASIBILITY.md](docs/research/FEASIBILITY.md)) | ✅ Desk research done. Live checks pending. |
-| 2. Architecture | [ARCHITECTURE.md](ARCHITECTURE.md) | 🟡 Proposed, awaiting review |
+| 2. Architecture | [ARCHITECTURE.md](ARCHITECTURE.md) | ✅ Agreed 2026-12-20 |
 | 3. Foundation | Monorepo, Docker Compose, Postgres with RLS, Prisma, NestJS API, Next.js shell, OIDC login, organisations, RBAC, audit log, CI | ⬜ |
 | 4. Source connector | CharitySuite and ChurchSuite connection wizard, connection test, contacts, users, tags, memberships, normalisation, rate limiting | ⬜ |
 | 5. Microsoft 365 (read and match) | Tenant consent, users, groups and SKUs read, **identity-matching centre**, people directory | ⬜ |
@@ -38,13 +38,12 @@ This runs alongside the build. Every document must match what's actually built, 
 
 ## Completed
 
-- 2026-12-20: Feasibility research, and proposed architecture and PRD.
+- 2026-12-20: Feasibility research, PRD and architecture. Architecture agreed, with D5 amended (write the cloud address to the main email, keep the personal email in a note).
 
 ## Outstanding work and blockers
 
 | Item | Blocks | Owner |
 |---|---|---|
-| Agree the architecture and decisions D1 to D8 in PROJECT.md | Phase 3 | Archie |
 | CharitySuite **test** API user for Kidz Klub (or a sandbox account) | Phase 4 live testing | Archie |
 | Microsoft 365 **test tenant** (a developer tenant is fine) and Kidz Klub tenant details (P1 licence or not, SKUs) | Phase 5 live testing | Archie |
 | Google Workspace test domain and edition | Phase 7 | Archie |
@@ -54,10 +53,9 @@ This runs alongside the build. Every document must match what's actually built, 
 ## Open questions
 
 1. **Product name and domain.** Is "StewardSync" the commercial name?
-2. **Source email write-back:** for new accounts, should the cloud address go into a custom field (recommended), or overwrite the contact's main email?
-3. **Mass-change threshold** default: 10% of managed people or 25 people, whichever is lower?
-4. **Offboarding grace period:** disable immediately at the next sync, or after N days of lost eligibility?
-5. **Who logs into the portal at Kidz Klub**, and with which identity provider?
-6. **Licensing in Microsoft:** direct assignment, or group-based (needs Entra ID P1)?
-7. Is the **PnP PowerShell** dependency (community-maintained) acceptable for OneDrive pre-provisioning, or do we rely on OneDrive self-provisioning at first sign-in?
-8. **CharitySuite and ChurchSuite partnership:** the brief targets commercial resale. Should we check ChurchSuite's API terms for third-party SaaS use?
+2. **Mass-change threshold** default: 10% of managed people or 25 people, whichever is lower?
+3. **Offboarding grace period:** disable immediately at the next sync, or after N days of lost eligibility?
+4. **Who logs into the portal at Kidz Klub**, and with which identity provider?
+5. **Licensing in Microsoft:** direct assignment, or group-based (needs Entra ID P1)?
+6. Is the **PnP PowerShell** dependency (community-maintained) acceptable for OneDrive pre-provisioning, or do we rely on OneDrive self-provisioning at first sign-in?
+7. **CharitySuite and ChurchSuite partnership:** the brief targets commercial resale. Should we check ChurchSuite's API terms for third-party SaaS use?

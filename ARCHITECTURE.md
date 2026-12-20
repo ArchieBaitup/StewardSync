@@ -1,6 +1,6 @@
 # StewardSync architecture
 
-Status: **Proposed, awaiting agreement** (20 December 2026). See [docs/research/FEASIBILITY.md](docs/research/FEASIBILITY.md) for the API evidence behind these choices.
+Status: **Agreed** (20 December 2026). See [docs/research/FEASIBILITY.md](docs/research/FEASIBILITY.md) for the API evidence behind these choices.
 
 ## 1. Components
 

@@ -106,7 +106,7 @@ Key sources:
 - **A PowerShell worker is unavoidable** for Exchange aliases and distribution lists (and OneDrive pre-provisioning). It runs as a separate container (`pwsh` with ExchangeOnlineManagement and PnP.PowerShell) driven by the same queue, with certificate app-only auth.
 - **Calendar sync means importing events**, not subscribing, on both clouds. It is real work, so it stays out of the MVP.
 - **Photo sync is one-way**, from source to cloud.
-- **The source email can only be written on contacts**, not users. Writing a new cloud address into the contact `email` is possible but replaces the personal address. The policy must default to *store in a custom field* and only overwrite when the administrator chooses to.
+- **The source email can only be written on contacts**, not users. Writing a new cloud address into the contact `email` replaces the personal address. The agreed policy (D5) saves the personal address as a contact note first, then overwrites `email`.
 - **SSO can't be automated.** We provide a readiness report: the ChurchSuite user's email equals the cloud UPN or primary SMTP. Administrators enable SSO in ChurchSuite themselves.
 
 ## 5. To verify against live tenants (needs Archie)

@@ -27,6 +27,10 @@ What StewardSync stores, why, and for how long. "Org" means it's scoped to one c
 | Role assignments and invites | Access control |
 | Audit events: who did what, when, from which IP, plus cleaned details | Accountability and security investigations |
 
+## Organisation branding
+
+Display name, accent colour and logo image (PNG, JPEG or WebP) for each organisation. This is organisation data, not personal data. Customers shouldn't upload a logo containing people's photos.
+
 ## Credentials and secrets
 
 | Secret | Where | Protection |

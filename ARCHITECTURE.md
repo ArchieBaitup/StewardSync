@@ -150,6 +150,7 @@ Provider modules implement one interface (`listUsers`, `getUser`, `createUser`, 
 - **Exchange app-only auth** needs the tenant's `.onmicrosoft.com` domain. It's captured from Graph (`verifiedDomains.isInitial`) at connection test and passed with every PowerShell job.
 - **Support access.** A platform owner with an active, time-limited grant gets the Read-Only Auditor role for that organisation, and any non-GET request is refused.
 - **Retention.** Hourly housekeeping wipes expired handover secrets and expired sessions, then applies each organisation's retention (see `docs/compliance/retention-policy.md`).
+- **Organisation branding** (D10) lives in `organisation_branding` (RLS like every tenant table, with CHECK constraints on the colour format, the logo size and its type). The API sniffs the logo's bytes and serves it with `nosniff` and a sandboxing CSP. `packages/core/src/brand.ts` derives a light and a dark accent that each keep 4.5:1 contrast; the portal sets them as CSS variables on the org shell.
 - **SSO readiness** (D6) is a report (`GET /orgs/:id/reports/sso-readiness`, shown on the Integrations page) comparing each source login's email with the person's organisation account.
 
 ## 8. Deployment

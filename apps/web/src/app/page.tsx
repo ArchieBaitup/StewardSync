@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Empty, Loading } from "@/components/ui/feedback";
 import { Badge } from "@/components/ui/badge";
+import { Logo } from "@/components/logo";
 import { ROLE_LABELS, when } from "@/lib/format";
 import { useMe } from "@/lib/session";
 
@@ -17,11 +18,12 @@ export default function Home() {
   }, [me, router]);
   if (loading || !me) return <Loading />;
   return (
-    <main className="mx-auto max-w-2xl space-y-6 px-4 py-12">
-      <div className="flex items-center justify-between">
+    <main className="mx-auto max-w-2xl space-y-8 px-4 py-12">
+      <Logo markClassName="size-9" />
+      <div className="flex items-end justify-between">
         <div>
-          <h1 className="text-2xl font-semibold">Hello, {me.displayName}</h1>
-          <p className="text-sm text-muted">Choose an organisation.</p>
+          <h1 className="text-[28px] font-extrabold leading-tight">Hello, {me.displayName}</h1>
+          <p className="mt-1 text-sm text-muted">Choose an organisation.</p>
         </div>
         <form action="/api/auth/logout" method="post" onSubmit={async (e) => { e.preventDefault(); await fetch("/api/auth/logout", { method: "POST" }); window.location.href = "/sign-in"; }}>
           <button className="text-sm text-muted hover:underline">Sign out</button>
@@ -34,7 +36,7 @@ export default function Home() {
           <ul className="divide-y divide-line">
             {me.organisations.map((o) => (
               <li key={o.id}>
-                <Link href={`/orgs/${o.id}`} className="flex items-center justify-between px-5 py-4 hover:bg-bg">
+                <Link href={`/orgs/${o.id}`} className="flex items-center justify-between px-6 py-4 transition-colors hover:bg-subtle">
                   <span className="font-medium">{o.name}</span>
                   <span className="text-xs text-muted">{o.roles.map((r) => ROLE_LABELS[r] ?? r).join(", ")}</span>
                 </Link>
@@ -42,7 +44,7 @@ export default function Home() {
             ))}
             {me.supportAccess.map((o) => (
               <li key={o.id}>
-                <Link href={`/orgs/${o.id}`} className="flex items-center justify-between px-5 py-4 hover:bg-bg">
+                <Link href={`/orgs/${o.id}`} className="flex items-center justify-between px-6 py-4 transition-colors hover:bg-subtle">
                   <span className="font-medium">{o.name}</span>
                   <Badge tone="warn">Support access until {when(o.expiresAt)}</Badge>
                 </Link>

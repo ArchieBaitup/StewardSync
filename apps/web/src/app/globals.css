@@ -1,20 +1,69 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/manrope";
 
+/*
+ * StewardSync design tokens (docs/brand/README.md). Light theme first; the
+ * dark theme follows the operating system. An organisation's own accent
+ * colour replaces --color-brand inside [data-org-brand] (see lib/brand.ts).
+ */
 @theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --color-bg: #f7f7f5;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Manrope Variable", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --color-bg: #f6f5f1;
   --color-surface: #ffffff;
-  --color-ink: #1c1d1f;
-  --color-muted: #5f6368;
-  --color-line: #e3e3df;
-  --color-brand: #1f5f8b;
+  --color-subtle: #efeee8;
+  --color-ink: #13201c;
+  --color-muted: #5b6661;
+  --color-line: #e2e1da;
+  --color-brand: #0f5c4d;
   --color-brand-ink: #ffffff;
-  --color-ok: #1e7a46;
-  --color-warn: #9a6200;
-  --color-bad: #b3261e;
-  --radius-card: 0.75rem;
+  --color-accent: #f2a541;
+  --color-accent-ink: #13201c;
+  --color-ok: #1e7a4c;
+  --color-warn: #8f5600;
+  --color-bad: #b42318;
+
+  --radius-card: 1rem;
+  --shadow-card: 0 1px 2px rgb(19 32 28 / 0.04), 0 4px 16px -6px rgb(19 32 28 / 0.08);
+  --shadow-pop: 0 12px 40px -12px rgb(19 32 28 / 0.25);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #0c1211;
+    --color-surface: #131b19;
+    --color-subtle: #1a2421;
+    --color-ink: #e9efec;
+    --color-muted: #9ba8a3;
+    --color-line: #24302c;
+    --color-brand: #4cc3a0;
+    --color-brand-ink: #062019;
+    --color-accent: #f5b35c;
+    --color-ok: #5bc98a;
+    --color-warn: #e8a23b;
+    --color-bad: #f07167;
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+    --shadow-pop: 0 12px 40px -12px rgb(0 0 0 / 0.6);
+    color-scheme: dark;
+  }
+}
+
+/* Organisation branding: set by the org shell from validated colours. */
+[data-org-brand] {
+  --color-brand: var(--org-brand-light);
+  --color-brand-ink: var(--org-brand-ink-light);
+}
+@media (prefers-color-scheme: dark) {
+  [data-org-brand] {
+    --color-brand: var(--org-brand-dark);
+    --color-brand-ink: var(--org-brand-ink-dark);
+  }
 }
 
 html, body { background: var(--color-bg); color: var(--color-ink); }
-body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
-:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+body { font-family: var(--font-sans); font-feature-settings: "cv11", "ss01"; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, .font-display { font-family: var(--font-display); letter-spacing: -0.015em; }
+:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; border-radius: 6px; }
+::selection { background: color-mix(in srgb, var(--color-brand) 22%, transparent); }

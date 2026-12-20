@@ -49,6 +49,8 @@ Drafts of every item are in [docs/compliance](docs/compliance/README.md). Each i
   - Retention, audit purge and offboarding; the SSO readiness report; rate limiting.
   - Draft UK GDPR documents and setup guides.
 
+- 2026-12-20: Brand package (logo, palette, type, voice in `docs/brand`, plus a design system artifact), portal restyle with dark mode, and per-organisation branding.
+
 ## Outstanding work and blockers
 
 **Blockers (need Archie):**

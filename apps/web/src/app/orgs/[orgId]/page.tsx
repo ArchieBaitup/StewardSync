@@ -25,13 +25,16 @@ interface Dash {
 }
 
 function Stat({ label, value, href, tone }: { label: string; value: number; href?: string; tone?: "warn" | "bad" }) {
+  const flagged = Boolean(value) && Boolean(tone);
   const body = (
-    <Card className="h-full p-4 transition-colors hover:border-brand/40">
-      <p className="text-xs text-muted">{label}</p>
-      <p className={`mt-1 text-2xl font-semibold tabular-nums ${tone === "warn" && value ? "text-warn" : tone === "bad" && value ? "text-bad" : ""}`}>{value.toLocaleString("en-GB")}</p>
+    <Card className="group relative h-full overflow-hidden p-5 transition-[border-color,transform] hover:-translate-y-0.5 hover:border-brand/40 motion-reduce:hover:translate-y-0">
+      <p className="text-[13px] font-medium text-muted">{label}</p>
+      <p className={`mt-2 font-display text-[32px] font-extrabold leading-none tabular-nums ${flagged ? (tone === "bad" ? "text-bad" : "text-warn") : ""}`}>{value.toLocaleString("en-GB")}</p>
+      {flagged ? <span className={`absolute right-4 top-4 size-2 rounded-full ${tone === "bad" ? "bg-bad" : "bg-accent"}`} aria-hidden /> : null}
+      {href ? <span className="absolute bottom-4 right-4 text-xs font-semibold text-brand opacity-0 transition-opacity group-hover:opacity-100">View →</span> : null}
     </Card>
   );
-  return href ? <Link href={href}>{body}</Link> : body;
+  return href ? <Link href={href} className="block rounded-card">{body}</Link> : body;
 }
 
 export default function Dashboard() {

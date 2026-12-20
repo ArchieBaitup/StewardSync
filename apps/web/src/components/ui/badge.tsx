@@ -1,7 +1,7 @@
 import { cn } from "@/lib/cn";
 
 const tones = {
-  neutral: "bg-bg text-muted border-line",
+  neutral: "bg-subtle text-muted border-line",
   ok: "bg-ok/10 text-ok border-ok/20",
   warn: "bg-warn/10 text-warn border-warn/20",
   bad: "bg-bad/10 text-bad border-bad/20",
@@ -9,7 +9,7 @@ const tones = {
 } as const;
 
 export function Badge({ tone = "neutral", children, className }: { tone?: keyof typeof tones; children: React.ReactNode; className?: string }) {
-  return <span className={cn("inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium", tones[tone], className)}>{children}</span>;
+  return <span className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold", tones[tone], className)}>{children}</span>;
 }
 
 export function statusTone(s: string | null | undefined): keyof typeof tones {

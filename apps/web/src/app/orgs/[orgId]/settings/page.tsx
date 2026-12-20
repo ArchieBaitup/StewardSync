@@ -10,6 +10,7 @@ import { api } from "@/lib/api";
 import { providerName } from "@/lib/format";
 import { useAction, useApi } from "@/lib/hooks";
 import { useOrg } from "@/lib/session";
+import { BrandingCard } from "./branding-card";
 
 interface Settings {
   attributeAuthority: Record<string, string>;
@@ -71,6 +72,7 @@ export default function SettingsPage() {
   return (
     <>
       <PageHeader title="Settings" description="How StewardSync behaves for this organisation. Times are UK time." />
+      <BrandingCard />
       <fieldset disabled={!edit} className="space-y-6">
         <Card>
           <CardHeader title="Schedule" description="Automatic syncs. You can also sync at any time from the sync centre." />

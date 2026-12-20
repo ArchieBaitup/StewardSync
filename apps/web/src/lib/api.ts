@@ -21,12 +21,12 @@ function messageOf(body: unknown, status: number): { message: string; code?: str
 }
 
 /** Call the API on this origin. Session cookies are sent automatically. */
-export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown; raw?: Blob } = {}): Promise<T> {
   const res = await fetch(`/api${path}`, {
     method: init.method ?? "GET",
     credentials: "same-origin",
-    headers: init.body !== undefined ? { "content-type": "application/json" } : {},
-    body: init.body !== undefined ? JSON.stringify(init.body) : null,
+    headers: init.raw ? { "content-type": init.raw.type || "application/octet-stream" } : init.body !== undefined ? { "content-type": "application/json" } : {},
+    body: init.raw ?? (init.body !== undefined ? JSON.stringify(init.body) : null),
   });
   if (res.status === 401 && typeof window !== "undefined" && !window.location.pathname.startsWith("/sign-in")) {
     window.location.href = `/sign-in?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`;

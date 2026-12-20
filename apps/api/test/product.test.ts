@@ -91,6 +91,31 @@ describe("product API", () => {
     expect(res.body.sourceRecords.find((r: { recordType: string }) => r.recordType === "contact").tags).toEqual([{ id: "10", name: "Volunteers" }]);
   });
 
+  it("stores organisation branding safely and serves the logo", async () => {
+    await as(admin).put("/branding", { displayName: "Kidz Klub", accentColor: "#FFD400" }).expect(200);
+    const b = await as(auditor).get("/branding").expect(200);
+    expect(b.body).toMatchObject({ displayName: "Kidz Klub", accentColor: "#ffd400", logo: null });
+    expect(b.body.palette.adjusted).toBe(true);
+    await as(admin).put("/branding", { accentColor: "red;}body{display:none" }).expect(400);
+    await as(auditor).put("/branding", { accentColor: "#000000" }).expect(403);
+
+    const png = Buffer.from("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005000201a2dd2c3a0000000049454e44ae426082", "hex");
+    const up = (body: Buffer, user = admin) => http.put(`/api/orgs/${org.id}/branding/logo`).set("Cookie", user.cookie).set("Origin", WEB_ORIGIN).set("Content-Type", "image/png").send(body);
+    await up(Buffer.from("<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'/>")).expect(400);
+    await up(png, auditor).expect(403);
+    const saved = await up(png).expect(200);
+    expect(saved.body.logo.version).toHaveLength(16);
+    const img = await as(auditor).get("/branding/logo").expect(200);
+    expect(img.headers["content-type"]).toBe("image/png");
+    expect(img.headers["x-content-type-options"]).toBe("nosniff");
+    expect(Buffer.compare(img.body as Buffer, png)).toBe(0);
+    await http.get(`/api/orgs/${org.id}/branding/logo`).expect(401);
+    await http.delete(`/api/orgs/${org.id}/branding/logo`).set("Cookie", admin.cookie).set("Origin", WEB_ORIGIN).expect(200);
+    await as(auditor).get("/branding/logo").expect(404);
+    const actions = (await owner.auditEvent.findMany({ where: { organisationId: org.id, action: { startsWith: "branding." } } })).map((a) => a.action);
+    expect(actions).toEqual(expect.arrayContaining(["branding.update", "branding.logo.update", "branding.logo.remove"]));
+  });
+
   it("reports which source logins are ready for single sign-on", async () => {
     await owner.identityLink.updateMany({ data: { status: "active" } });
     await owner.cloudIdentity.update({ where: { id: identityId }, data: { personId } });

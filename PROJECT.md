@@ -65,7 +65,10 @@ From the brief, section 2:
 | D7 | Postgres RLS for tenant isolation. | Defence in depth beyond app-layer filters. | 2026-12-20 |
 | D8 | Portal login via OIDC only (Entra, Google, ChurchSuite or CharitySuite users). | No password storage, and MFA comes from the identity provider. | 2026-12-20 |
 
-Decisions D1 to D8 were **agreed by Archie on 2026-12-20**, with D5 amended.
+| D9 | Brand: StewardSync green `#0F5C4D` with amber `#F2A541`, Manrope and Inter, automatic dark mode ([docs/brand](docs/brand/README.md)). | Archie asked for a modern brand package. | 2026-12-20 |
+| D10 | Organisations can set a display name, an accent colour (auto-adjusted for AA contrast in both themes) and a raster logo (PNG, JPEG or WebP ≤256 KB, no SVG). "Powered by StewardSync" always shows. | Archie asked for custom branding; the limits keep it readable and safe. | 2026-12-20 |
+
+Decisions D1 to D8 were **agreed by Archie on 2026-12-20**, with D5 amended. D9 and D10 follow Archie's branding request the same day.
 
 ## 6. Implementation status
 
@@ -80,7 +83,9 @@ As of 20 December 2026, the whole product is built on branch `claude/project-thr
 | Cloud connectors | Microsoft Graph (users, groups, licences, photos, auth methods, TAP, calendars); Exchange and PnP via the PowerShell worker; Google Directory, Licensing and Calendar |
 | Engine | Matching (stable ids, email, aliases, suggestions never auto-linked), username policy, rules, planner with ownership ledger, admin hold, safety gates |
 | Runtime | Queues, per-organisation locks, scheduler (Europe/London), approvals, retries, admin actions, one-time credential handover, retention |
+| Brand | Brand book, logo files and design tokens in `docs/brand`; design system artifact; portal restyled with dark mode |
+| Organisation branding | Name, accent colour and logo per organisation (Settings → Branding), tested |
 | Portal | Next.js: dashboard, people, matching centre, tags and groups, rules editor, sync centre, credentials, integrations (including SSO readiness), settings, members and access, audit log, platform console |
 | Operations | Docker Compose with Caddy HTTPS, encrypted backups with a tested restore, operator CLIs (`create-organisation`, `platform-owner`, `delete-organisation`, `seed:demo`), CI |
 | Compliance | Draft UK GDPR set in `docs/compliance` (needs legal review); setup guides in `docs/setup` |
-| Tests | 117 passing: core 10, integrations 12, engine 22, runtime 19, PowerShell worker 3, API 51 (integration tests against real Postgres and Redis) |
+| Tests | 121 passing: core 13, integrations 12, engine 22, runtime 19, PowerShell worker 3, API 52 (integration tests against real Postgres and Redis) |

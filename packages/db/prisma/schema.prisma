@@ -40,6 +40,7 @@ model Organisation {
   auditEvents         AuditEvent[]
   invites             PortalInvite[]
   settings            OrganisationSettings?
+  branding            OrganisationBranding?
   usernamePolicys     UsernamePolicy[]
   sourceConnections   SourceConnection[]
   cloudConnections    CloudConnection[]
@@ -151,6 +152,21 @@ model PortalInvite {
 // ---------------------------------------------------------------------------
 // Settings and policies
 // ---------------------------------------------------------------------------
+
+/// An organisation's own look in the portal. The logo is a small raster
+/// image (PNG, JPEG or WebP, checked by its bytes; no SVG), served by the API.
+model OrganisationBranding {
+  organisationId String       @id @map("organisation_id") @db.Uuid
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  displayName    String?      @map("display_name")
+  accentColor    String?      @map("accent_color")
+  logo           Bytes?
+  logoMime       String?      @map("logo_mime")
+  logoHash       String?      @map("logo_hash")
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("organisation_branding")
+}
 
 model OrganisationSettings {
   organisationId       String       @id @map("organisation_id") @db.Uuid

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { Logo } from "@/components/logo";
 import { PageHeader } from "@/components/page-header";
 import { Badge, statusTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -38,7 +39,8 @@ export default function Platform() {
     list.reload();
   });
   return (
-    <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
+    <main className="mx-auto max-w-6xl space-y-6 px-4 py-10">
+      <Logo markClassName="size-9" />
       <PageHeader title="Platform console" description="Health across organisations. No personal data is shown here; open an organisation only through its support access." actions={<Link className="text-sm text-brand hover:underline" href="/">← Home</Link>} />
       {list.error ? <Alert>{list.error.message}</Alert> : null}
       {status.error ? <Alert>{status.error}</Alert> : null}

@@ -1,5 +1,6 @@
 import { DynamicModule, Module } from "@nestjs/common";
 import { ActionsController } from "./actions/actions.controller";
+import { BrandingController } from "./branding/branding.controller";
 import { AuditService } from "./audit/audit.service";
 import { AuthController } from "./auth/auth.controller";
 import { LoginService } from "./auth/login.service";
@@ -28,7 +29,7 @@ export class AppModule {
   static forRoot(config: AppConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [
+      controllers: [BrandingController, 
         AuthController,
         HealthController,
         MeController,

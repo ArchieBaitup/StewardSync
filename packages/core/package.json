@@ -22,6 +22,10 @@
     "./rbac": {
       "types": "./dist/rbac.d.ts",
       "default": "./dist/rbac.js"
+    },
+    "./brand": {
+      "types": "./dist/brand.d.ts",
+      "default": "./dist/brand.js"
     }
   }
 }

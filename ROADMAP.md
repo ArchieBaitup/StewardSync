@@ -52,8 +52,11 @@ Drafts of every item are in [docs/compliance](docs/compliance/README.md). Each i
 - 2026-12-20: Brand package (logo, palette, type, voice in `docs/brand`, plus a design system artifact), portal restyle with dark mode, and per-organisation branding.
 - 2026-12-20: Approval mode (D11): ask before each change by default, approve or reject one by one, a selection or all; switch off for fully automatic syncs.
 - 2026-12-20: Two-way sync switched off (D12): the source always wins; legacy two-way mappings migrated to tag → group.
+- 2026-12-20: Public Microsoft 365 app (D13): one-time admin consent links for customers, verified tenant binding, setup and publisher-verification steps in docs/setup/platform-apps.md.
 
 ## Outstanding work and blockers
+
+- **Archie to register and publisher-verify the StewardSync Microsoft app** (docs/setup/platform-apps.md, sections A and B). Until then, Microsoft 365 can only be tested against simulated services.
 
 **Blockers (need Archie):**
 

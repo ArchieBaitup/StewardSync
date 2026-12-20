@@ -41,6 +41,7 @@ model Organisation {
   invites             PortalInvite[]
   settings            OrganisationSettings?
   branding            OrganisationBranding?
+  m365ConsentLinks    M365ConsentLink[]
   usernamePolicys     UsernamePolicy[]
   sourceConnections   SourceConnection[]
   cloudConnections    CloudConnection[]
@@ -166,6 +167,26 @@ model OrganisationBranding {
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("organisation_branding")
+}
+
+/// Shareable link a customer's Microsoft 365 admin opens to grant admin
+/// consent without a portal account. Only the SHA-256 of the secret is kept.
+model M365ConsentLink {
+  id             String       @id @default(uuid()) @db.Uuid
+  organisationId String       @map("organisation_id") @db.Uuid
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  tokenHash      String       @unique @map("token_hash")
+  note           String?
+  createdBy      String       @map("created_by")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  expiresAt      DateTime     @map("expires_at") @db.Timestamptz
+  revokedAt      DateTime?    @map("revoked_at") @db.Timestamptz
+  usedAt         DateTime?    @map("used_at") @db.Timestamptz
+  usedBy         String?      @map("used_by")
+  tenantRef      String?      @map("tenant_ref")
+
+  @@index([organisationId])
+  @@map("m365_consent_link")
 }
 
 model OrganisationSettings {

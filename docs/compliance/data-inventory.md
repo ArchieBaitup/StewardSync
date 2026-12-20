@@ -37,6 +37,7 @@ Display name, accent colour and logo image (PNG, JPEG or WebP) for each organisa
 |---|---|---|
 | Customer's CharitySuite / ChurchSuite API client secret | `source_connection.secret_enc` | Encrypted with the org's data key. The data key is wrapped by the platform master key. |
 | Microsoft tenant consent | No secret stored: StewardSync uses its own app with the customer's admin consent | |
+| Microsoft consent links | Hash of the link secret, optional note, expiry, and on use the consenting admin's Microsoft sign-in name and tenant id | Kept with the organisation; deleted with it |
 | Google: the customer authorises the StewardSync service account (domain-wide delegation) | No customer secret stored | |
 | Platform master key, Microsoft app secret and certificate, Google service-account key | Docker secrets files on the server | File permissions, never logged, never sent to the browser |
 

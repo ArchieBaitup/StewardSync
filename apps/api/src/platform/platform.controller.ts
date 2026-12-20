@@ -1,4 +1,6 @@
-import { BadRequestException, Body, CanActivate, Controller, ExecutionContext, ForbiddenException, Get, Injectable, NotFoundException, Param, Post, Req, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, CanActivate, Controller, ExecutionContext, ForbiddenException, Get, Inject, Injectable, NotFoundException, Param, Post, Req, UseGuards } from "@nestjs/common";
+import { APP_CONFIG, type AppConfig } from "../config";
+import { ConsentLinkBody, issueConsentLink } from "../integrations/consent-links";
 import type { Request } from "express";
 import { z } from "zod";
 import { AuditService } from "../audit/audit.service";
@@ -46,6 +48,7 @@ export class PlatformController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   @Get("organisations")
@@ -90,5 +93,17 @@ export class PlatformController {
     await this.prisma.client.$executeRaw`SELECT platform_set_organisation_status(${orgId}::uuid, ${b.status}::"OrganisationStatus")`;
     await this.audit.record(orgId, { actor: req.principal!, action: "organisation.status", result: "success", targetType: "organisation", targetId: orgId, detail: b, ip: req.ip });
     return { ok: true };
+  }
+
+  /** A Microsoft 365 admin consent link to send a new customer's IT admin. */
+  @Post("organisations/:orgId/m365-consent-link")
+  async consentLink(@Param("orgId") orgId: string, @Body() body: unknown, @Req() req: Request) {
+    if (!UUID.test(orgId)) throw new NotFoundException();
+    const b = parse(ConsentLinkBody, body ?? {});
+    return this.prisma.tenant(orgId, async (tx) => {
+      const org = await tx.organisation.findUnique({ where: { id: orgId } });
+      if (!org) throw new NotFoundException();
+      return issueConsentLink(tx, this.audit, this.config, orgId, b, req);
+    });
   }
 }

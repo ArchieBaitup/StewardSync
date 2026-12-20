@@ -68,8 +68,9 @@ From the brief, section 2:
 | D10 | Organisations can set a display name, an accent colour (auto-adjusted for AA contrast in both themes) and a raster logo (PNG, JPEG or WebP ≤256 KB, no SVG). "Powered by StewardSync" always shows. | Archie asked for custom branding; the limits keep it readable and safe. | 2026-12-20 |
 | D11 | **Approval mode.** By default ("ask before each change") every real sync holds all its planned changes; an administrator approves or rejects them one by one, a selection or all at once. Switched off ("automatic"), syncs apply changes straight away and only the mass-change and rule-level gates hold anything. Changing the mode needs `approvals.decide` and a recent sign-in. A newer sync replaces changes still waiting on an older one. | Archie asked for an approval step that can be turned off for full automation. | 2026-12-20 |
 | D12 | **No two-way sync.** The source always wins. "Both ways" tag/group mappings are removed (existing ones become tag → group). Cloud changes are never copied back, except the D5 email write-back and explicit group → tag mappings. | Archie: with no source of truth (date or time stamp), always prefer source to IdP. Neither Graph nor Google exposes a reliable per-attribute modified time. | 2026-12-20 |
+| D13 | **Public Microsoft 365 app with consent links.** The provisioning app is multi-tenant and should be publisher verified. Customers connect via a one-time admin consent link that needs no StewardSync account. The tenant is taken from a verified Microsoft sign-in, never from the consent redirect alone, and a tenant can belong to one organisation only. Setup steps: [docs/setup/platform-apps.md](docs/setup/platform-apps.md). | Archie asked for a public app with an admin consent URL so customers can approve access quickly. | 2026-12-20 |
 
-Decisions D1 to D8 were **agreed by Archie on 2026-12-20**, with D5 amended. D9 and D10 follow Archie's branding request the same day, D11 Archie's approval-mode request, and D12 Archie's request to turn off two-way sync.
+Decisions D1 to D8 were **agreed by Archie on 2026-12-20**, with D5 amended. D9 and D10 follow Archie's branding request the same day, D11 Archie's approval-mode request, D12 Archie's request to turn off two-way sync, and D13 the public Microsoft app.
 
 ## 6. Implementation status
 
@@ -89,4 +90,4 @@ As of 20 December 2026, the whole product is built on branch `claude/project-thr
 | Portal | Next.js: dashboard, people, matching centre, tags and groups, rules editor, sync centre, credentials, integrations (including SSO readiness), settings, members and access, audit log, platform console |
 | Operations | Docker Compose with Caddy HTTPS, encrypted backups with a tested restore, operator CLIs (`create-organisation`, `platform-owner`, `delete-organisation`, `seed:demo`), CI |
 | Compliance | Draft UK GDPR set in `docs/compliance` (needs legal review); setup guides in `docs/setup` |
-| Tests | 130 passing: core 13, integrations 12, engine 22, runtime 27, PowerShell worker 3, API 53 (integration tests against real Postgres and Redis) |
+| Tests | 137 passing: core 13, integrations 12, engine 22, runtime 27, PowerShell worker 3, API 60 (integration tests against real Postgres and Redis) |

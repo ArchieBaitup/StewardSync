@@ -24,8 +24,13 @@ export const M365_PERMISSIONS = {
   onedrive: ["Sites.FullControl.All (SharePoint, only if OneDrive pre-provisioning is on)"],
 };
 
-export function m365AdminConsentUrl(app: M365AppCredentials, redirectUri: string, state: string, tenant = "organizations"): string {
-  const u = new URL(`https://login.microsoftonline.com/${encodeURIComponent(tenant)}/v2.0/adminconsent`);
+/**
+ * Admin consent request (learn.microsoft.com/entra/identity-platform/v2-admin-consent).
+ * Microsoft says never to trust the `tenant` in the response, so callers must
+ * pass the tenant id from a verified ID token and compare on return.
+ */
+export function m365AdminConsentUrl(app: M365AppCredentials, redirectUri: string, state: string, tenant = "organizations", loginBase = "https://login.microsoftonline.com"): string {
+  const u = new URL(`${loginBase.replace(/\/$/, "")}/${encodeURIComponent(tenant)}/v2.0/adminconsent`);
   u.searchParams.set("client_id", app.clientId);
   u.searchParams.set("redirect_uri", redirectUri);
   u.searchParams.set("state", state);

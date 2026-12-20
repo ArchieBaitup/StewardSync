@@ -3,7 +3,7 @@
 StewardSync uses the operator's multi-tenant app. You grant **admin consent** once; no secret is created in your tenant.
 
 ## 1. Grant consent (Global Administrator or Privileged Role Administrator)
-1. In StewardSync, go to **Integrations → Microsoft 365 → Connect**.
+1. Either open the **consent link** you were sent (no StewardSync account needed), or in StewardSync go to **Integrations → Microsoft 365 → Connect Microsoft 365**. If your Microsoft admin isn't a StewardSync user, use **Create link** there and send it to them.
 2. Sign in as an admin of your tenant and review the permissions Microsoft lists:
 
 | Permission | Why |
@@ -15,7 +15,7 @@ StewardSync uses the operator's multi-tenant app. You grant **admin consent** on
 | `ProfilePhoto.ReadWrite.All` | Photo sync (if on) |
 | `UserAuthenticationMethod.ReadWrite.All` | MFA helpdesk features (if on) |
 
-3. Accept. You come back to StewardSync, which records your tenant id.
+3. Accept. StewardSync checks that consent came from the tenant you signed in to, then records your tenant id.
 4. Click **Test connection**. It also records your tenant's `.onmicrosoft.com` domain, which Exchange tasks need.
 
 ## 2. Exchange aliases and distribution lists (optional)

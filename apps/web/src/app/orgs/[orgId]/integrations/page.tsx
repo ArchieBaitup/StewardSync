@@ -50,7 +50,7 @@ function IntegrationsPage() {
   return (
     <>
       <PageHeader title="Integrations" description="Connect your source system and one or both cloud directories. Credentials are encrypted for this organisation alone and never shown again." />
-      {m365Msg === "connected" ? <Alert tone="ok">Microsoft 365 is connected.</Alert> : m365Msg === "declined" ? <Alert>Admin consent wasn&apos;t granted, so Microsoft 365 isn&apos;t connected.</Alert> : m365Msg === "forbidden" ? <Alert>Only an organisation administrator can connect Microsoft 365.</Alert> : null}
+      {m365Msg ? <M365Result status={m365Msg} /> : null}
       <SourceCard data={d.data} manage={manage} reload={d.reload} />
       {d.data.source ? <SsoReadiness product={d.data.source.kind === "charitysuite" ? "CharitySuite" : "ChurchSuite"} /> : null}
       <Card>
@@ -63,6 +63,7 @@ function IntegrationsPage() {
             <ul className="mt-2 list-disc pl-5 text-xs text-muted">{Object.entries(d.data.platform.m365Permissions).map(([k, v]) => <li key={k}><span className="font-medium">{k}:</span> {v.join(", ")}</li>)}</ul>
           </details>
           {manage && d.data.platform.m365Available ? <M365Actions connected={Boolean(m365)} reload={d.reload} /> : null}
+          {manage && d.data.platform.m365Available && !m365 ? <ConsentLinks /> : null}
           {m365 && manage ? <FeatureToggles kind="m365" cloud={m365} reload={d.reload} /> : null}
         </CardBody>
       </Card>
@@ -141,6 +142,76 @@ function M365Actions({ connected, reload }: { connected: boolean; reload: () => 
       </div>
       {msg ? <p className="text-sm">{msg}</p> : null}
       {consent.error || test.error ? <Alert>{consent.error ?? test.error}</Alert> : null}
+    </div>
+  );
+}
+
+const M365_RESULTS: Record<string, { tone: "ok" | "bad"; text: string }> = {
+  connected: { tone: "ok", text: "Microsoft 365 is connected." },
+  connected_untested: { tone: "ok", text: "Consent was granted. Microsoft can take a few minutes to finish; test the connection shortly." },
+  declined: { tone: "bad", text: "Admin consent wasn't granted, so Microsoft 365 isn't connected." },
+  forbidden: { tone: "bad", text: "Only an organisation administrator can connect Microsoft 365." },
+  mismatch: { tone: "bad", text: "Consent came back from a different tenant than the account you signed in with, so nothing was connected." },
+  taken: { tone: "bad", text: "That Microsoft tenant is already connected to another organisation." },
+  conflict: { tone: "bad", text: "This organisation is already connected to a different Microsoft tenant." },
+  signin_failed: { tone: "bad", text: "The Microsoft sign-in didn't complete. Please try again." },
+  expired: { tone: "bad", text: "That took too long. Please try again." },
+};
+
+function M365Result({ status }: { status: string }) {
+  const m = M365_RESULTS[status] ?? M365_RESULTS.expired!;
+  return <Alert tone={m.tone === "ok" ? "ok" : undefined}>{m.text}</Alert>;
+}
+
+interface ConsentLink { id: string; note: string | null; createdAt: string; expiresAt: string; revokedAt: string | null; usedAt: string | null; usedBy: string | null }
+
+/** For organisations whose Microsoft admin isn't a StewardSync user: send them a one-time link. */
+function ConsentLinks() {
+  const { org } = useOrg();
+  const list = useApi<ConsentLink[]>(`/orgs/${org.id}/integrations/m365/consent-links`);
+  const [note, setNote] = useState("");
+  const [made, setMade] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const create = useAction(async () => {
+    const r = await api<{ url: string }>(`/orgs/${org.id}/integrations/m365/consent-links`, { method: "POST", body: { days: 7, ...(note.trim() ? { note: note.trim() } : {}) } });
+    setMade(r.url);
+    setCopied(false);
+    setNote("");
+    list.reload();
+  });
+  const revoke = useAction(async (id: string) => {
+    await api(`/orgs/${org.id}/integrations/m365/consent-links/${id}`, { method: "DELETE" });
+    list.reload();
+  });
+  const active = (list.data ?? []).filter((l) => !l.usedAt && !l.revokedAt && new Date(l.expiresAt) > new Date());
+  return (
+    <div className="rounded-xl border border-line p-4">
+      <p className="font-medium">Someone else manages your Microsoft 365?</p>
+      <p className="mt-1 text-muted">Send them a one-time link. They sign in with Microsoft, approve StewardSync, and this page connects. They don&apos;t need a StewardSync account. Links expire after 7 days.</p>
+      <div className="mt-3 flex flex-wrap items-end gap-2">
+        <div className="min-w-56 flex-1"><Field label="Who it's for (optional)"><Input value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Our IT partner" /></Field></div>
+        <Button pending={create.pending} onClick={() => create.run()}>Create link</Button>
+      </div>
+      {made ? (
+        <div className="mt-3 rounded-lg bg-subtle p-3">
+          <p className="text-xs text-muted">Copy it now. For safety it won&apos;t be shown again.</p>
+          <div className="mt-1 flex items-center gap-2">
+            <code className="min-w-0 flex-1 truncate font-mono text-xs select-all">{made}</code>
+            <Button size="sm" onClick={() => { void navigator.clipboard.writeText(made).then(() => setCopied(true)); }}>{copied ? "Copied" : "Copy"}</Button>
+          </div>
+        </div>
+      ) : null}
+      {create.error || revoke.error ? <div className="mt-3"><Alert>{create.error ?? revoke.error}</Alert></div> : null}
+      {active.length ? (
+        <ul className="mt-3 divide-y divide-line text-xs">
+          {active.map((l) => (
+            <li key={l.id} className="flex items-center gap-2 py-2">
+              <span className="flex-1">{l.note ?? "Consent link"} <span className="text-muted">· expires {new Date(l.expiresAt).toLocaleDateString("en-GB")}</span></span>
+              <Button size="sm" variant="ghost" pending={revoke.pending} onClick={() => revoke.run(l.id)}>Withdraw</Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }

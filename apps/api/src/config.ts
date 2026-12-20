@@ -37,6 +37,10 @@ const schema = z.object({
   /** The platform's multi-tenant Entra app (customers grant admin consent). */
   M365_APP_CLIENT_ID: z.string().optional(),
   M365_APP_CLIENT_SECRET: z.string().optional(),
+  /** Microsoft sign-in host. Only tests point this elsewhere. */
+  M365_LOGIN_BASE: z.string().url().default("https://login.microsoftonline.com"),
+  /** OIDC issuer used to confirm which tenant the consenting admin belongs to. */
+  M365_CONSENT_ISSUER: z.string().url().optional(),
   /** Google service account used with domain-wide delegation. */
   GOOGLE_SERVICE_ACCOUNT_JSON: z.string().optional(),
   GOOGLE_SERVICE_ACCOUNT_FILE: z.string().optional(),

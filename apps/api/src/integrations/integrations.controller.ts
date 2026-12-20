@@ -1,7 +1,9 @@
-import { BadRequestException, Body, Controller, Delete, Get, Inject, Param, Post, Put, Patch, Query, Req, Res, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Inject, NotFoundException, Param, Post, Put, Patch, Query, Req, Res, UseGuards } from "@nestjs/common";
 import type { Prisma } from "@stewardsync/db";
+import * as oidc from "openid-client";
 import { ChurchSuiteClient, GOOGLE_CALENDAR_SCOPE, GOOGLE_SCOPES, GoogleClient, IntegrationError, M365_PERMISSIONS, M365Client, m365AdminConsentUrl } from "@stewardsync/integrations";
-import type { Request, Response } from "express";
+import type { CookieOptions, Request, Response } from "express";
+import type { Principal } from "../auth/principal";
 import { z } from "zod";
 import { AuditService } from "../audit/audit.service";
 import { Sealer } from "../auth/oidc/sealed-cookie";
@@ -12,6 +14,7 @@ import { parse, UUID } from "../common/validate";
 import { APP_CONFIG, type AppConfig } from "../config";
 import { PrismaService } from "../prisma/prisma.service";
 import { RuntimeService } from "../runtime/runtime.service";
+import { ConsentLinkBody, issueConsentLink, sha256 } from "./consent-links";
 
 const SourceBody = z
   .object({
@@ -44,6 +47,7 @@ const CONSENT_TTL_MS = 15 * 60_000;
 @Controller()
 export class IntegrationsController {
   private readonly consentSealer: Sealer;
+  private consentDiscovery: Promise<oidc.Configuration> | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -121,47 +125,180 @@ export class IntegrationsController {
     return this.recordHealth(orgId, "source", null, () => (clients.source as ChurchSuiteClient).testConnection(), (r) => ({ accountName: r.accountName, grantedScopes: r.scopes }));
   }
 
-  /** Step 1 of Microsoft 365: send an administrator to grant admin consent to the platform app. */
+  /**
+   * Microsoft 365 connection, step 0 from the portal: a short-lived signed
+   * ticket for the signed-in organisation admin. The browser then follows
+   * the same flow as a shareable consent link (below).
+   */
   @Get("orgs/:orgId/integrations/m365/consent-url")
   @UseGuards(SessionGuard, OrgAccessGuard)
   @RequirePermission("integrations.manage")
   consentUrl(@Param("orgId") orgId: string, @Req() req: Request) {
-    const app = this.runtime.platform.m365App;
-    if (!app) throw new IntegrationError("Microsoft 365 isn't enabled on this platform.", "not_configured");
-    const state = this.consentSealer.seal({ orgId, userId: req.principal!.userId, exp: Date.now() + CONSENT_TTL_MS });
-    return { url: m365AdminConsentUrl(app, this.consentRedirect(), state) };
+    this.m365AppOrThrow();
+    const ticket = this.consentSealer.seal({ orgId, userId: req.principal!.userId, exp: Date.now() + CONSENT_TTL_MS });
+    return { url: `${this.apiBase()}/api/connect/m365/start?ticket=${encodeURIComponent(ticket)}` };
+  }
+
+  /** Shareable admin consent links, for a customer's IT admin who has no portal account. */
+  @Post("orgs/:orgId/integrations/m365/consent-links")
+  @UseGuards(SessionGuard, OrgAccessGuard)
+  @RequirePermission("integrations.manage")
+  async createConsentLink(@Param("orgId") orgId: string, @Body() body: unknown, @Req() req: Request) {
+    this.m365AppOrThrow();
+    const b = parse(ConsentLinkBody, body ?? {});
+    return this.prisma.tenant(orgId, (tx) => issueConsentLink(tx, this.audit, this.config, orgId, b, req));
+  }
+
+  @Get("orgs/:orgId/integrations/m365/consent-links")
+  @UseGuards(SessionGuard, OrgAccessGuard)
+  @RequirePermission("integrations.read")
+  listConsentLinks(@Param("orgId") orgId: string) {
+    return this.prisma.tenant(orgId, (tx) =>
+      tx.m365ConsentLink.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 20,
+        select: { id: true, note: true, createdAt: true, expiresAt: true, revokedAt: true, usedAt: true, usedBy: true },
+      }),
+    );
+  }
+
+  @Delete("orgs/:orgId/integrations/m365/consent-links/:linkId")
+  @UseGuards(SessionGuard, OrgAccessGuard)
+  @RequirePermission("integrations.manage")
+  async revokeConsentLink(@Param("orgId") orgId: string, @Param("linkId") linkId: string, @Req() req: Request) {
+    if (!UUID.test(linkId)) throw new NotFoundException();
+    return this.prisma.tenant(orgId, async (tx) => {
+      const r = await tx.m365ConsentLink.updateMany({ where: { id: linkId, revokedAt: null, usedAt: null }, data: { revokedAt: new Date() } });
+      if (!r.count) throw new NotFoundException("That link isn't active.");
+      await this.audit.record(orgId, { actor: req.principal!, action: "integration.m365.consent_link_revoked", result: "success", targetType: "m365_consent_link", targetId: linkId, ip: req.ip }, tx);
+      return { ok: true };
+    });
+  }
+
+  /** Public: what a consent link is for. Anyone holding the link can see this much. */
+  @Get("connect/m365/link/:token")
+  async describeConsentLink(@Param("token") token: string) {
+    const link = await this.findConsentLink(token);
+    if (!link) throw new NotFoundException("This link has expired, been used or been withdrawn. Ask for a new one.");
+    const app = this.m365AppOrThrow();
+    return {
+      organisation: link.organisationName,
+      expiresAt: link.expiresAt,
+      clientId: app.clientId,
+      permissions: M365_PERMISSIONS,
+      startUrl: `${this.apiBase()}/api/connect/m365/start?link=${encodeURIComponent(token)}`,
+    };
   }
 
   /**
-   * Step 2: Microsoft redirects back here with the tenant id. The state is
-   * sealed and bound to the user who started, so it can't be replayed.
+   * Step 1: sign the admin in with Microsoft (openid profile only) so we learn
+   * their tenant from a verified ID token. Microsoft documents that the
+   * `tenant` on the admin consent redirect must not be trusted.
    */
-  @Get("integrations/m365/callback")
-  @UseGuards(SessionGuard)
+  @Get("connect/m365/start")
+  async consentStart(@Query() q: Record<string, string>, @Res() res: Response) {
+    const app = this.m365AppOrThrow();
+    let flow: ConsentFlow;
+    if (q.link) {
+      const link = await this.findConsentLink(q.link);
+      if (!link) return res.redirect(303, this.doneUrl("expired"));
+      flow = { via: "link", orgId: link.organisationId, linkId: link.id };
+    } else {
+      const t = this.consentSealer.unseal<{ orgId: string; userId: string; exp: number }>(q.ticket ?? "");
+      if (!t || t.exp < Date.now() || !UUID.test(t.orgId)) return res.redirect(303, this.doneUrl("expired"));
+      flow = { via: "portal", orgId: t.orgId, userId: t.userId };
+    }
+    const cfg = await this.consentOidc(app);
+    const verifier = oidc.randomPKCECodeVerifier();
+    const state = oidc.randomState();
+    const nonce = oidc.randomNonce();
+    const url = oidc.buildAuthorizationUrl(cfg, {
+      redirect_uri: `${this.apiBase()}/api/connect/m365/signin`,
+      scope: "openid profile",
+      code_challenge: await oidc.calculatePKCECodeChallenge(verifier),
+      code_challenge_method: "S256",
+      state,
+      nonce,
+      prompt: "select_account",
+    });
+    this.setFlowCookie(res, { ...flow, step: "signin", state, nonce, verifier, exp: Date.now() + CONSENT_TTL_MS });
+    return res.redirect(302, url.href);
+  }
+
+  /** Step 2: verified sign-in. Send the admin to consent in their own tenant. */
+  @Get("connect/m365/signin")
+  async consentSignedIn(@Req() req: Request, @Res() res: Response) {
+    const app = this.m365AppOrThrow();
+    const f = this.readFlowCookie(req);
+    if (!f || f.step !== "signin") return res.redirect(303, this.doneUrl("expired"));
+    let tid: string;
+    let who: string;
+    try {
+      const cfg = await this.consentOidc(app);
+      const current = new URL(req.originalUrl, this.apiBase());
+      const tokens = await oidc.authorizationCodeGrant(cfg, current, { pkceCodeVerifier: f.verifier, expectedState: f.state, expectedNonce: f.nonce, idTokenExpected: true });
+      const claims = (tokens.claims() ?? {}) as Record<string, unknown>;
+      tid = typeof claims.tid === "string" ? claims.tid : "";
+      who = String(claims.preferred_username ?? claims.email ?? claims.oid ?? "unknown").slice(0, 200);
+      if (!UUID.test(tid)) throw new Error("no tenant id");
+    } catch {
+      return res.redirect(303, this.doneUrl("signin_failed", f));
+    }
+    const consentState = oidc.randomState();
+    this.setFlowCookie(res, { ...f, step: "consent", state: consentState, tid, who, exp: Date.now() + CONSENT_TTL_MS });
+    return res.redirect(302, m365AdminConsentUrl(app, `${this.apiBase()}/api/connect/m365/callback`, consentState, tid, this.config.M365_LOGIN_BASE));
+  }
+
+  /** Step 3: Microsoft returns after consent. Bind the verified tenant to the organisation. */
+  @Get("connect/m365/callback")
   async consentCallback(@Query() q: Record<string, string>, @Req() req: Request, @Res() res: Response) {
-    const web = this.config.WEB_ORIGIN.split(",")[0]!;
-    const state = this.consentSealer.unseal<{ orgId: string; userId: string; exp: number }>(q.state ?? "");
-    if (!state || state.exp < Date.now() || state.userId !== req.principal!.userId || !UUID.test(state.orgId)) {
-      return res.redirect(303, `${web}/?error=consent_state`);
+    const f = this.readFlowCookie(req);
+    res.clearCookie(FLOW_COOKIE, { ...this.cookieBase(), path: "/api/connect/m365" });
+    if (!f || f.step !== "consent" || !f.tid || q.state !== f.state) return res.redirect(303, this.doneUrl("expired"));
+    if (q.error || q.admin_consent?.toLowerCase() !== "true") return res.redirect(303, this.doneUrl("declined", f));
+    // The tenant must be the one the admin proved by signing in.
+    if ((q.tenant ?? "").toLowerCase() !== f.tid.toLowerCase()) return res.redirect(303, this.doneUrl("mismatch", f));
+
+    const outcome = await this.prisma
+      .tenant(f.orgId, async (tx) => {
+        if (f.via === "portal") {
+          // Re-check permission now: the user's roles may have changed in between.
+          const roles = await tx.roleAssignment.findMany({ where: { portalUserId: f.userId } });
+          if (!roles.some((r) => r.role === "organisation_admin")) return "forbidden" as const;
+        } else {
+          const used = await tx.m365ConsentLink.updateMany({
+            where: { id: f.linkId, usedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
+            data: { usedAt: new Date(), usedBy: f.who ?? null, tenantRef: f.tid },
+          });
+          if (!used.count) return "expired" as const;
+        }
+        const existing = await tx.cloudConnection.findFirst({ where: { kind: "m365" } });
+        if (existing && existing.tenantRef.toLowerCase() !== f.tid!.toLowerCase()) return "conflict" as const;
+        if (!existing) await tx.cloudConnection.create({ data: { organisationId: f.orgId, kind: "m365", tenantRef: f.tid!, config: { defaultUsageLocation: "GB" } } });
+        await this.audit.record(
+          f.orgId,
+          {
+            actor: f.via === "portal" ? ({ userId: f.userId } as Principal) : { system: `consent-link:${f.linkId}` },
+            action: "integration.m365.consented",
+            result: "success",
+            targetType: "cloud_connection",
+            detail: { tenant: f.tid, consentedBy: f.who, via: f.via },
+            ip: req.ip,
+          },
+          tx,
+        );
+        return "connected" as const;
+      })
+      .catch((e: unknown) => {
+        // The unique index stops one tenant being attached to two organisations.
+        if (/unique|duplicate|P2002/i.test(String((e as Error)?.message ?? e)) || (e as { code?: string })?.code === "P2002") return "taken" as const;
+        throw e;
+      });
+    if (outcome === "connected") {
+      const test = await this.testCloud(f.orgId, "m365").catch(() => ({ ok: false }));
+      return res.redirect(303, this.doneUrl(test.ok ? "connected" : "connected_untested", f));
     }
-    const back = `${web}/orgs/${state.orgId}/integrations`;
-    if (q.error || q.admin_consent?.toLowerCase() !== "true" || !q.tenant || !UUID.test(q.tenant)) {
-      return res.redirect(303, `${back}?m365=declined`);
-    }
-    // Re-check permission now: the user's roles may have changed in between.
-    const allowed = await this.prisma.tenant(state.orgId, async (tx) => {
-      const roles = await tx.roleAssignment.findMany({ where: { portalUserId: state.userId } });
-      return roles.some((r) => r.role === "organisation_admin");
-    });
-    if (!allowed) return res.redirect(303, `${back}?m365=forbidden`);
-    await this.prisma.tenant(state.orgId, async (tx) => {
-      const existing = await tx.cloudConnection.findFirst({ where: { kind: "m365" } });
-      if (existing && existing.tenantRef !== q.tenant) throw new IntegrationError("This organisation is already connected to a different Microsoft tenant.", "conflict");
-      if (!existing) await tx.cloudConnection.create({ data: { organisationId: state.orgId, kind: "m365", tenantRef: q.tenant!, config: { defaultUsageLocation: "GB" } } });
-      await this.audit.record(state.orgId, { actor: req.principal!, action: "integration.m365.consented", result: "success", targetType: "cloud_connection", detail: { tenant: q.tenant }, ip: req.ip }, tx);
-    });
-    await this.testCloud(state.orgId, "m365").catch(() => undefined);
-    return res.redirect(303, `${back}?m365=connected`);
+    return res.redirect(303, this.doneUrl(outcome, f));
   }
 
   @Put("orgs/:orgId/integrations/google")
@@ -271,7 +408,64 @@ export class IntegrationsController {
     }
   }
 
-  private consentRedirect() {
-    return `${this.config.PUBLIC_API_URL.replace(/\/$/, "")}/api/integrations/m365/callback`;
+  private async findConsentLink(token: string) {
+    const [orgId] = String(token).split(".");
+    if (!orgId || !UUID.test(orgId) || token.length > 200) return null;
+    return this.prisma.tenant(orgId, async (tx) => {
+      const link = await tx.m365ConsentLink.findUnique({ where: { tokenHash: sha256(token) } });
+      if (!link || link.organisationId !== orgId || link.usedAt || link.revokedAt || link.expiresAt < new Date()) return null;
+      const org = await tx.organisation.findUnique({ where: { id: orgId }, include: { branding: { select: { displayName: true } } } });
+      if (!org || org.status !== "active") return null;
+      return { ...link, organisationName: org.branding?.displayName || org.name };
+    });
+  }
+
+  private m365AppOrThrow() {
+    const app = this.runtime.platform.m365App;
+    if (!app) throw new IntegrationError("Microsoft 365 isn't enabled on this platform.", "not_configured");
+    return app;
+  }
+
+  private consentOidc(app: { clientId: string; clientSecret: string }): Promise<oidc.Configuration> {
+    if (!this.consentDiscovery) {
+      const issuer = this.config.M365_CONSENT_ISSUER ?? `${this.config.M365_LOGIN_BASE.replace(/\/$/, "")}/organizations/v2.0`;
+      const insecure = this.config.NODE_ENV !== "production" && issuer.startsWith("http:");
+      this.consentDiscovery = oidc.discovery(new URL(issuer), app.clientId, app.clientSecret, undefined, insecure ? { execute: [oidc.allowInsecureRequests] } : undefined).catch((e: unknown) => {
+        this.consentDiscovery = null;
+        throw e;
+      });
+    }
+    return this.consentDiscovery;
+  }
+
+  private apiBase() {
+    return this.config.PUBLIC_API_URL.replace(/\/$/, "");
+  }
+
+  private cookieBase(): CookieOptions {
+    return { httpOnly: true, secure: this.config.NODE_ENV === "production", sameSite: "lax" };
+  }
+
+  private setFlowCookie(res: Response, f: ConsentFlowState) {
+    res.cookie(FLOW_COOKIE, this.consentSealer.seal(f), { ...this.cookieBase(), path: "/api/connect/m365", maxAge: CONSENT_TTL_MS });
+  }
+
+  private readFlowCookie(req: Request): ConsentFlowState | null {
+    const f = this.consentSealer.unseal<ConsentFlowState>(String(req.cookies?.[FLOW_COOKIE] ?? ""));
+    return f && f.exp > Date.now() && UUID.test(f.orgId) ? f : null;
+  }
+
+  /** Where the browser lands at the end: the portal for admins, a public page for link holders. */
+  private doneUrl(status: string, f?: ConsentFlow) {
+    const web = this.config.WEB_ORIGIN.split(",")[0]!.replace(/\/$/, "");
+    if (f?.via === "portal") return `${web}/orgs/${f.orgId}/integrations?m365=${status}`;
+    return `${web}/connect/microsoft/done?status=${status}`;
   }
 }
+
+const FLOW_COOKIE = "ss_m365c";
+
+type ConsentFlow = { via: "link"; orgId: string; linkId: string } | { via: "portal"; orgId: string; userId: string };
+type ConsentFlowState = ConsentFlow & { step: "signin" | "consent"; state: string; nonce: string; verifier: string; exp: number; tid?: string; who?: string };
+
+

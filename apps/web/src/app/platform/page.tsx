@@ -31,6 +31,11 @@ export default function Platform() {
   });
   const [pending, setPending] = useState<{ id: string; name: string; to: string } | null>(null);
   const [reason, setReason] = useState("");
+  const [link, setLink] = useState<{ name: string; url: string } | null>(null);
+  const makeLink = useAction(async (o: OrgRow) => {
+    const res = await api<{ url: string }>(`/platform/organisations/${o.id}/m365-consent-link`, { method: "POST", body: { days: 14 } });
+    setLink({ name: o.name, url: res.url });
+  });
   const status = useAction(async () => {
     if (!pending || !reason.trim()) return;
     await api(`/platform/organisations/${pending.id}/status`, { method: "POST", body: { status: pending.to, reason: reason.trim() } });
@@ -44,6 +49,13 @@ export default function Platform() {
       <PageHeader title="Platform console" description="Health across organisations. No personal data is shown here; open an organisation only through its support access." actions={<Link className="text-sm text-brand hover:underline" href="/">← Home</Link>} />
       {list.error ? <Alert>{list.error.message}</Alert> : null}
       {status.error ? <Alert>{status.error}</Alert> : null}
+      {makeLink.error ? <Alert>{makeLink.error}</Alert> : null}
+      {link ? (
+        <Alert tone="info">
+          Microsoft 365 consent link for {link.name} (one use, 14 days). Send it to their Microsoft 365 administrator. It won&apos;t be shown again:
+          <code className="mt-1 block break-all font-mono text-xs select-all">{link.url}</code>
+        </Alert>
+      ) : null}
       <Card>
         {list.loading && !list.data ? <Loading /> : null}
         <Table>
@@ -58,7 +70,7 @@ export default function Platform() {
                 <Td className={o.failedRuns7d ? "text-bad" : ""}>{o.failedRuns7d}</Td>
                 <Td>{o.pendingApprovals}</Td>
                 <Td><Badge tone={statusTone(o.status)}>{o.status}</Badge></Td>
-                <Td className="text-right">{o.status === "active" ? <Button size="sm" onClick={() => setPending({ id: o.id, name: o.name, to: "suspended" })}>Suspend</Button> : <Button size="sm" onClick={() => setPending({ id: o.id, name: o.name, to: "active" })}>Reactivate</Button>}</Td>
+                <Td className="whitespace-nowrap text-right">{o.status === "active" ? <Button size="sm" variant="ghost" pending={makeLink.pending} onClick={() => makeLink.run(o)}>Microsoft link</Button> : null} {o.status === "active" ? <Button size="sm" onClick={() => setPending({ id: o.id, name: o.name, to: "suspended" })}>Suspend</Button> : <Button size="sm" onClick={() => setPending({ id: o.id, name: o.name, to: "active" })}>Reactivate</Button>}</Td>
               </tr>
             ))}
           </tbody>

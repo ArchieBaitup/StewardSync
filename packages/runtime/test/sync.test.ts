@@ -16,6 +16,7 @@ import {
   runAction,
   runRetry,
   runSync,
+  applyRetention,
   schedulerTick,
   validateCron,
   type SyncDeps,
@@ -323,5 +324,50 @@ describe("scheduler", () => {
       await queues.close();
       redis.disconnect();
     }
+  });
+});
+
+describe("retention and offboarding", () => {
+  const DAY = 86400_000;
+  it("purges finished runs and old audit events, keeps pending work", async () => {
+    const now = new Date("2027-06-01T03:00:00Z");
+    await owner.organisationSettings.update({ where: { organisationId: orgId }, data: { retention: { runDays: 90, auditDays: 365 } } });
+    const old = new Date(now.getTime() - 120 * DAY);
+    const done = await owner.syncRun.create({ data: { organisationId: orgId, trigger: "manual", status: "completed", createdAt: old } });
+    const waiting = await owner.syncRun.create({ data: { organisationId: orgId, trigger: "manual", status: "awaiting_approval", createdAt: old } });
+    const recent = await owner.syncRun.create({ data: { organisationId: orgId, trigger: "manual", status: "completed", createdAt: new Date(now.getTime() - 10 * DAY) } });
+    await owner.auditEvent.create({ data: { organisationId: orgId, actorType: "system", action: "old.event", result: "success", at: new Date(now.getTime() - 400 * DAY) } });
+    await owner.auditEvent.create({ data: { organisationId: orgId, actorType: "system", action: "new.event", result: "success", at: new Date(now.getTime() - 100 * DAY) } });
+
+    const res = await applyRetention(app, orgId, now);
+    expect(res).toEqual({ runs: 1, auditEvents: 1 });
+    const ids = (await owner.syncRun.findMany({ where: { organisationId: orgId } })).map((r) => r.id);
+    expect(ids).not.toContain(done.id);
+    expect(ids).toEqual(expect.arrayContaining([waiting.id, recent.id]));
+    const actions = (await owner.auditEvent.findMany({ where: { organisationId: orgId } })).map((a) => a.action);
+    expect(actions).not.toContain("old.event");
+    expect(actions).toEqual(expect.arrayContaining(["new.event", "audit.purge"]));
+  });
+
+  it("keeps the audit log append-only outside the purge functions", async () => {
+    await owner.auditEvent.create({ data: { organisationId: orgId, actorType: "system", action: "x", result: "success" } });
+    await expect(owner.$executeRawUnsafe(`DELETE FROM audit_event`)).rejects.toThrow(/append-only/);
+    await expect(app.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`SELECT set_config('app.audit_purge', 'on', true), set_config('app.org_id', '${orgId}', true)`);
+      await tx.$executeRawUnsafe(`DELETE FROM audit_event`);
+    })).rejects.toThrow();
+    await expect(app.$queryRaw`SELECT purge_audit_before(${orgId}::uuid, now() - interval '10 days')`).rejects.toThrow(/90 days/);
+  });
+
+  it("deletes a suspended organisation and all its data, never an active one", async () => {
+    const org = await owner.organisation.findUniqueOrThrow({ where: { id: orgId } });
+    await expect(owner.$queryRaw`SELECT platform_delete_organisation(${orgId}::uuid, ${org.slug})`).rejects.toThrow(/suspend/);
+    await owner.organisation.update({ where: { id: orgId }, data: { status: "suspended" } });
+    await expect(owner.$queryRaw`SELECT platform_delete_organisation(${orgId}::uuid, ${"wrong"})`).rejects.toThrow(/confirmation/);
+    await owner.$queryRaw`SELECT platform_delete_organisation(${orgId}::uuid, ${org.slug})`;
+    expect(await owner.organisation.count({ where: { id: orgId } })).toBe(0);
+    expect(await owner.auditEvent.count({ where: { organisationId: orgId } })).toBe(0);
+    expect(await owner.person.count({ where: { organisationId: orgId } })).toBe(0);
+    await expect(app.$queryRaw`SELECT platform_delete_organisation(${orgId}::uuid, ${org.slug})`).rejects.toThrow(/permission denied/);
   });
 });

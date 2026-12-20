@@ -1,5 +1,5 @@
 import { CronExpressionParser } from "cron-parser";
-import type { PrismaClient } from "@stewardsync/db";
+import { withTenant, type PrismaClient } from "@stewardsync/db";
 import type { Redis } from "ioredis";
 import { createRun } from "./sync";
 import { purgeExpiredCredentials } from "./actions";
@@ -65,8 +65,37 @@ export async function schedulerTick(deps: { prisma: PrismaClient; redis: Redis; 
   return created;
 }
 
-/** Daily housekeeping: wipe expired credentials. */
-export async function housekeeping(deps: { prisma: PrismaClient }) {
+/** Retention defaults (days). Organisations can change them in Settings. */
+export const RETENTION_DEFAULTS = { runDays: 365, auditDays: 2190 } as const;
+const FINISHED_RUNS = ["completed", "partial", "failed", "cancelled"] as const;
+
+export function retentionFor(raw: unknown): { runDays: number; auditDays: number } {
+  const r = (raw && typeof raw === "object" ? raw : {}) as { runDays?: unknown; auditDays?: unknown };
+  const pick = (v: unknown, def: number, min: number) => (typeof v === "number" && Number.isInteger(v) && v >= min ? v : def);
+  return { runDays: pick(r.runDays, RETENTION_DEFAULTS.runDays, 30), auditDays: pick(r.auditDays, RETENTION_DEFAULTS.auditDays, 90) };
+}
+
+/** Applies one organisation's retention policy. Returns what was removed. */
+export async function applyRetention(prisma: PrismaClient, organisationId: string, now = new Date()) {
+  return withTenant(prisma, organisationId, async (tx) => {
+    const settings = await tx.organisationSettings.findUnique({ where: { organisationId } });
+    const { runDays, auditDays } = retentionFor(settings?.retention);
+    const runCutoff = new Date(now.getTime() - runDays * 86400_000);
+    // Change items cascade with their run. Runs that still await approval are kept.
+    const runs = await tx.syncRun.deleteMany({ where: { createdAt: { lt: runCutoff }, status: { in: [...FINISHED_RUNS] } } });
+    await tx.approval.deleteMany({ where: { requestedAt: { lt: runCutoff }, status: { not: "pending" } } });
+    await tx.credentialHandover.deleteMany({ where: { expiresAt: { lt: runCutoff } } });
+    const auditCutoff = new Date(now.getTime() - auditDays * 86400_000);
+    const purged = await tx.$queryRaw<{ n: bigint }[]>`SELECT purge_audit_before(${organisationId}::uuid, ${auditCutoff}) AS n`;
+    return { runs: runs.count, auditEvents: Number(purged[0]?.n ?? 0) };
+  });
+}
+
+/** Housekeeping: wipe expired credentials and apply retention. */
+export async function housekeeping(deps: { prisma: PrismaClient }, now = new Date()) {
   const rows = await deps.prisma.$queryRaw<{ organisation_id: string }[]>`SELECT organisation_id FROM active_organisation_schedules()`;
-  for (const r of rows) await purgeExpiredCredentials(deps.prisma, r.organisation_id);
+  for (const r of rows) {
+    await purgeExpiredCredentials(deps.prisma, r.organisation_id);
+    await applyRetention(deps.prisma, r.organisation_id, now);
+  }
 }

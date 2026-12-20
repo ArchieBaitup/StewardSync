@@ -22,6 +22,7 @@ interface Settings {
   photoSync: boolean;
   childrenEnabled: boolean;
   notifyEmails: string[];
+  retention: { runDays?: number; auditDays?: number };
 }
 interface Policy { provider: string | null; domain: string; pattern: string }
 
@@ -120,6 +121,10 @@ export default function SettingsPage() {
             <Checkbox label="Write the new organisation address back to the source" hint="Becomes the person's main email in CharitySuite or ChurchSuite. Their previous personal address is saved in a contact note first." checked={s.emailWriteBack} onChange={(e) => upd({ emailWriteBack: e.target.checked })} />
             <Checkbox label="Copy profile photos" checked={s.photoSync} onChange={(e) => upd({ photoSync: e.target.checked })} />
             <Checkbox label="Allow accounts for children" hint="Off by default. Only turn on with safeguarding sign-off, and only for specific rules." checked={s.childrenEnabled} onChange={(e) => upd({ childrenEnabled: e.target.checked })} />
+            <div className="grid gap-3 md:grid-cols-2">
+              <Field label="Keep sync history for (days)" hint="Default 365. Runs and their change details are deleted after this. Minimum 30."><Input type="number" min={30} max={3650} value={s.retention?.runDays ?? 365} onChange={(e) => upd({ retention: { ...s.retention, runDays: Number(e.target.value) } })} /></Field>
+              <Field label="Keep the audit log for (days)" hint="Default 2190 (6 years). Minimum 90."><Input type="number" min={90} max={3650} value={s.retention?.auditDays ?? 2190} onChange={(e) => upd({ retention: { ...s.retention, auditDays: Number(e.target.value) } })} /></Field>
+            </div>
             <Field label="Send alerts to" hint="Comma-separated. Stored now; alert emails are sent once an email provider is configured (see ROADMAP)."><Input value={s.notifyEmails.join(", ")} onChange={(e) => upd({ notifyEmails: e.target.value.split(",").map((x) => x.trim()) })} /></Field>
           </CardBody>
         </Card>

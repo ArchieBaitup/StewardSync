@@ -10,6 +10,7 @@
     "test": "vitest run",
     "create-organisation": "node dist/cli/create-organisation.js",
     "platform-owner": "node dist/cli/platform-owner.js",
+    "delete-organisation": "node dist/cli/delete-organisation.js",
     "seed:demo": "node dist/cli/seed-demo.js"
   },
   "dependencies": {

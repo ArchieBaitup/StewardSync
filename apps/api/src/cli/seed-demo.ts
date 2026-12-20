@@ -5,6 +5,7 @@
  *
  *   MIGRATION_DATABASE_URL=... MASTER_KEY=... node dist/cli/seed-demo.js
  */
+import { readFileSync } from "node:fs";
 import { KeyRing, parseMasterKey } from "@stewardsync/core";
 import { createPrismaClient } from "@stewardsync/db";
 import { newSessionToken } from "../auth/session";
@@ -16,7 +17,7 @@ async function main() {
   if (process.env.NODE_ENV === "production") throw new Error("seed-demo is for development only");
   const url = process.env.MIGRATION_DATABASE_URL;
   if (!url) throw new Error("MIGRATION_DATABASE_URL is required");
-  const keyRing = new KeyRing(parseMasterKey(process.env.MASTER_KEY));
+  const keyRing = new KeyRing(parseMasterKey(process.env.MASTER_KEY ?? (process.env.MASTER_KEY_FILE ? readFileSync(process.env.MASTER_KEY_FILE, "utf8").trim() : undefined)));
   const db = createPrismaClient(url);
   const slug = `demo-${Date.now().toString(36)}`;
   const org = await db.organisation.create({ data: { name: "Demo Kids Club", slug } });

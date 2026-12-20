@@ -1,7 +1,37 @@
-# StewardSync local / single-server deployment. See docs/deployment.md.
+# StewardSync single-server deployment. See docs/deployment.md.
+#
+# Public traffic reaches only Caddy (80/443). The portal and API share one
+# origin: Caddy sends /api/* to the API and everything else to the portal.
+# Secrets are files under ./secrets (never committed), mounted as Docker secrets.
 name: stewardsync
 
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://stewardsync_app:${APP_DB_PASSWORD}@postgres:5432/stewardsync
+  REDIS_URL: redis://redis:6379
+  MASTER_KEY_FILE: /run/secrets/master_key
+  M365_APP_CLIENT_ID: ${M365_APP_CLIENT_ID:-}
+  M365_APP_CLIENT_SECRET: ${M365_APP_CLIENT_SECRET:-}
+  GOOGLE_SERVICE_ACCOUNT_FILE: /run/secrets/google_service_account
+
 services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env, e.g. portal.example.org}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on:
+      web: { condition: service_healthy }
+      api: { condition: service_healthy }
+
   postgres:
     image: postgres:16-bookworm
     restart: unless-stopped
@@ -21,7 +51,7 @@ services:
   redis:
     image: redis:7-bookworm
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
     volumes:
       - redisdata:/data
     healthcheck:
@@ -41,23 +71,87 @@ services:
     build: { context: ., dockerfile: apps/api/Dockerfile }
     restart: unless-stopped
     environment:
-      NODE_ENV: production
+      <<: *app-env
       PORT: 3001
-      DATABASE_URL: postgresql://stewardsync_app:${APP_DB_PASSWORD}@postgres:5432/stewardsync
-      REDIS_URL: redis://redis:6379
-      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
-      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:3001}
+      WEB_ORIGIN: https://${SITE_ADDRESS}
+      PUBLIC_API_URL: https://${SITE_ADDRESS}
       SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
       OIDC_ENTRA_CLIENT_ID: ${OIDC_ENTRA_CLIENT_ID:-}
       OIDC_ENTRA_CLIENT_SECRET: ${OIDC_ENTRA_CLIENT_SECRET:-}
       OIDC_GOOGLE_CLIENT_ID: ${OIDC_GOOGLE_CLIENT_ID:-}
       OIDC_GOOGLE_CLIENT_SECRET: ${OIDC_GOOGLE_CLIENT_SECRET:-}
+    secrets: [master_key, google_service_account]
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
-    ports:
-      - "127.0.0.1:3001:3001"
+
+  web:
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+
+  worker:
+    build: { context: ., dockerfile: apps/worker/Dockerfile }
+    restart: unless-stopped
+    environment:
+      <<: *app-env
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+    secrets: [master_key, google_service_account]
+    stop_grace_period: 60s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  # Exchange Online aliases and distribution lists, and OneDrive
+  # pre-provisioning. Needs the platform app's certificate (see docs).
+  pwsh-worker:
+    build: { context: ., dockerfile: apps/pwsh-worker/Dockerfile }
+    restart: unless-stopped
+    environment:
+      REDIS_URL: redis://redis:6379
+      M365_APP_CLIENT_ID: ${M365_APP_CLIENT_ID:-}
+      M365_APP_CERT_FILE: /run/secrets/m365_app_cert
+      M365_APP_CERT_PASSWORD_FILE: /run/secrets/m365_app_cert_password
+      PWSH_CONCURRENCY: ${PWSH_CONCURRENCY:-2}
+    secrets: [m365_app_cert, m365_app_cert_password]
+    stop_grace_period: 120s
+    depends_on:
+      redis: { condition: service_healthy }
+    profiles: ["exchange"]
+
+  backup:
+    build: { context: infra/backup }
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGUSER: stewardsync_owner
+      PGDATABASE: stewardsync
+      PGPASSWORD_FILE: /run/secrets/owner_db_password
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+      BACKUP_HOUR: ${BACKUP_HOUR:-2}
+    secrets: [owner_db_password]
+    volumes:
+      - ${BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      postgres: { condition: service_healthy }
+    profiles: ["backup"]
+
+secrets:
+  master_key:
+    file: ./secrets/master_key
+  google_service_account:
+    file: ./secrets/google_service_account.json
+  m365_app_cert:
+    file: ./secrets/m365_app_cert.pfx
+  m365_app_cert_password:
+    file: ./secrets/m365_app_cert_password
+  owner_db_password:
+    file: ./secrets/owner_db_password
 
 volumes:
   pgdata:
   redisdata:
+  caddydata:
+  caddyconfig:

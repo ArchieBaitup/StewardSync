@@ -7,3 +7,5 @@ packages/db/generated/
 dump.rdb
 .next/
 *.tsbuildinfo
+secrets/
+backups/

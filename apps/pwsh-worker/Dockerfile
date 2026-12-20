@@ -22,16 +22,19 @@ RUN pnpm --filter "@stewardsync/pwsh-worker..." build \
 FROM base AS runtime
 # PowerShell 7 from Microsoft's Debian 12 package repository.
 RUN --mount=type=secret,id=extra_ca,required=false \
-    apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
+    if [ -f /run/secrets/extra_ca ]; then sed -i "s|http://|https://|g" /etc/apt/sources.list.d/*; echo "Acquire::https::CAInfo \"/run/secrets/extra_ca\";" > /etc/apt/apt.conf.d/99extra-ca; fi \
+ && apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
  && if [ -f /run/secrets/extra_ca ]; then cp /run/secrets/extra_ca /usr/local/share/ca-certificates/extra.crt && update-ca-certificates; fi \
  && curl -fsSL https://packages.microsoft.com/config/debian/12/packages-microsoft-prod.deb -o /tmp/ms.deb \
  && dpkg -i /tmp/ms.deb && rm /tmp/ms.deb \
  && apt-get update && apt-get install -y --no-install-recommends powershell \
- && rm -rf /var/lib/apt/lists/* /usr/local/share/ca-certificates/extra.crt
+ && rm -rf /var/lib/apt/lists/* /usr/local/share/ca-certificates/extra.crt /etc/apt/apt.conf.d/99extra-ca
 # Modules are installed for all users and pinned to a minimum major version.
 ARG EXO_MODULE_VERSION=3.0.0
 ARG PNP_MODULE_VERSION=3.0.0
-RUN pwsh -NoLogo -NoProfile -Command "Set-PSRepository PSGallery -InstallationPolicy Trusted; \
+RUN --mount=type=secret,id=extra_ca,required=false \
+    if [ -f /run/secrets/extra_ca ]; then export SSL_CERT_FILE=/run/secrets/extra_ca; fi; \
+    pwsh -NoLogo -NoProfile -Command "Set-PSRepository PSGallery -InstallationPolicy Trusted; \
     Install-Module ExchangeOnlineManagement -MinimumVersion $env:EXO_MODULE_VERSION -Scope AllUsers -Force; \
     Install-Module PnP.PowerShell -MinimumVersion $env:PNP_MODULE_VERSION -Scope AllUsers -Force"
 WORKDIR /app

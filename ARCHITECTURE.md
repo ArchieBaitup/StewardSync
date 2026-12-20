@@ -35,10 +35,15 @@ Status: **Agreed** (20 December 2026). See [docs/research/FEASIBILITY.md](docs/r
 1. **pnpm monorepo** (`apps/web`, `apps/api`, `apps/worker`, `apps/pwsh-worker`, `packages/core`, `packages/providers/*`, `packages/db`), so the sync engine and provider modules are shared libraries with their own tests.
 2. **A PowerShell sidecar.** The feasibility work shows Graph can't manage Exchange aliases or distribution lists. We use it rather than wait for the preview Exchange Admin API.
 
+### Pinned versions (December 2026)
+
+Node 22, TypeScript 6.0 (not 7.x yet, because NestJS needs `emitDecoratorMetadata`), NestJS 12, Prisma 7.10 with the `pg` driver adapter, Vitest 5 with SWC, and pnpm 10.
+
 ## 2. Multi-tenancy
 
 - Every tenant-owned table has `organisation_id`. **Postgres RLS** policies enforce `organisation_id = current_setting('app.org_id')`. The API and worker open each unit of work in a transaction that runs `SET LOCAL app.org_id`. The app's DB role is not the table owner and has no `BYPASSRLS`, so a missing `WHERE` clause can't leak data.
 - Platform-owner screens use a separate role and connection. They see only aggregated, non-personal metrics unless a **support access grant** (time-limited, reason recorded, audited, and visible to the customer) is active.
+- **As built:** the policies live in `packages/db/prisma/migrations/*_rls`. `withTenant()` sets `app.org_id` with `set_config(..., true)` inside each transaction. Organisations can't be created by the app role. `audit_event` is protected by grants and a trigger, so even the owner can't update or delete rows. Cross-tenant membership lookup goes through one `SECURITY DEFINER` function, `memberships_for_user`.
 - Queue jobs carry `organisation_id`, and the worker sets the RLS context from it. Concurrency is limited per tenant so one customer can't starve the others.
 - Secrets use envelope encryption. Each organisation has its own data key, encrypted by a master key (env or file in v1, KMS or Vault later). Provider secrets and iCal URLs are stored encrypted. Decryption happens only in the worker.
 

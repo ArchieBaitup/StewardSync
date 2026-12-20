@@ -73,4 +73,4 @@ Decisions D1 to D8 were **agreed by Archie on 2026-12-20**, with D5 amended.
 |---|---|
 | Research and feasibility | Done (desk research). Live-tenant checks outstanding. |
 | Architecture | Agreed 2026-12-20 |
-| Code | Not started |
+| Foundation (Phase 3) | Slice 1 implemented and tested: tenant isolation (RLS), RBAC, audit, API skeleton, Docker Compose. Login not yet built. |

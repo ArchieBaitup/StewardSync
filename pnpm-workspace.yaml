@@ -1,0 +1,13 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+onlyBuiltDependencies:
+  - "@prisma/engines"
+  - prisma
+  - "@swc/core"
+  - esbuild
+
+overrides:
+  # GHSA-7589-6fvf-x4pw, pulled in via @prisma/config
+  effect: ">=3.22.1 <4"

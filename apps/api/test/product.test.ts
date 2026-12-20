@@ -91,6 +91,18 @@ describe("product API", () => {
     expect(res.body.sourceRecords.find((r: { recordType: string }) => r.recordType === "contact").tags).toEqual([{ id: "10", name: "Volunteers" }]);
   });
 
+  it("reports which source logins are ready for single sign-on", async () => {
+    await owner.identityLink.updateMany({ data: { status: "active" } });
+    await owner.cloudIdentity.update({ where: { id: identityId }, data: { personId } });
+    await owner.sourceRecord.updateMany({ where: { externalId: "u1" }, data: { email: "Ann.Lee@kk.test" } });
+    const p2 = await owner.person.create({ data: { organisationId: org.id, displayName: "Bo Ray" } });
+    await owner.sourceRecord.create({ data: { organisationId: org.id, recordType: "user", externalId: "u2", personId: p2.id, firstName: "Bo", lastName: "Ray", email: "bo@gmail.test" } });
+    await owner.cloudIdentity.create({ data: { organisationId: org.id, provider: "m365", externalId: "u-bo", username: "bo.ray@kk.test", primaryEmail: "bo.ray@kk.test", personId: p2.id } });
+    const res = await as(auditor).get("/reports/sso-readiness").expect(200);
+    expect(res.body.summary).toEqual({ ready: 1, email_mismatch: 1 });
+    expect(res.body.rows.find((r: { sourceEmail: string }) => r.sourceEmail === "bo@gmail.test")).toMatchObject({ status: "email_mismatch", cloudEmail: "bo.ray@kk.test" });
+  });
+
   it("approves a suggested match, then an unlink sticks and releases the ledger", async () => {
     const sugg = await as(auditor).get("/matching").expect(200);
     expect(sugg.body).toHaveLength(1);

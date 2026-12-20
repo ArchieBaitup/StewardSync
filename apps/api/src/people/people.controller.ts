@@ -94,6 +94,33 @@ export class PeopleController {
     });
   }
 
+  /**
+   * SSO readiness. ChurchSuite and CharitySuite match a Microsoft or Google
+   * sign-in to a user by email, and SSO is switched on per user in their
+   * admin screens (not through the API). This lists each source login and
+   * whether its email matches the person's organisation account.
+   */
+  @Get("reports/sso-readiness")
+  @RequirePermission("people.read")
+  async ssoReadiness(@Param("orgId") orgId: string) {
+    return this.prisma.tenant(orgId, async (tx) => {
+      const users = await tx.sourceRecord.findMany({
+        where: { recordType: "user", missingSince: null },
+        select: { id: true, firstName: true, lastName: true, email: true, personId: true, person: { select: { cloudIdentities: { where: { missingSince: null }, select: { provider: true, primaryEmail: true, username: true, accountEnabled: true } } } } },
+        orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+      });
+      const rows = users.map((u) => {
+        const ids = u.person?.cloudIdentities ?? [];
+        const email = u.email?.toLowerCase() ?? null;
+        const match = ids.find((i) => i.accountEnabled && email && [i.primaryEmail, i.username].some((x) => x?.toLowerCase() === email));
+        const status = !u.personId ? "not_linked" : ids.length === 0 ? "no_cloud_account" : match ? "ready" : "email_mismatch";
+        return { name: `${u.firstName} ${u.lastName}`.trim(), personId: u.personId, sourceEmail: u.email, cloudEmail: match?.primaryEmail ?? ids[0]?.primaryEmail ?? ids[0]?.username ?? null, provider: match?.provider ?? ids[0]?.provider ?? null, status };
+      });
+      const summary = rows.reduce<Record<string, number>>((acc, r) => ({ ...acc, [r.status]: (acc[r.status] ?? 0) + 1 }), {});
+      return { summary, rows };
+    });
+  }
+
   /** Managed, unmanaged (StewardSync leaves them alone) or excluded (never provisioned). */
   @Patch("people/:personId")
   @RequirePermission("identity.link")

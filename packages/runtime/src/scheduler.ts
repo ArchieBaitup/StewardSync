@@ -102,6 +102,8 @@ export async function applyRetention(prisma: PrismaClient, organisationId: strin
 
 /** Housekeeping: wipe expired credentials and apply retention. */
 export async function housekeeping(deps: { prisma: PrismaClient }, now = new Date()) {
+  // portal_session is a global table (no tenant data), so no tenant context.
+  await deps.prisma.portalSession.deleteMany({ where: { expiresAt: { lt: now } } });
   const rows = await deps.prisma.$queryRaw<{ organisation_id: string }[]>`SELECT organisation_id FROM active_organisation_schedules()`;
   for (const r of rows) {
     await purgeExpiredCredentials(deps.prisma, r.organisation_id);

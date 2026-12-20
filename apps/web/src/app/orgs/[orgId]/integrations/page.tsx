@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Alert, Loading } from "@/components/ui/feedback";
 import { Checkbox, Field, Input, Select } from "@/components/ui/form";
+import { Table, Td, Th } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { ago } from "@/lib/format";
 import { useAction, useApi } from "@/lib/hooks";
@@ -51,6 +52,7 @@ function IntegrationsPage() {
       <PageHeader title="Integrations" description="Connect your source system and one or both cloud directories. Credentials are encrypted for this organisation alone and never shown again." />
       {m365Msg === "connected" ? <Alert tone="ok">Microsoft 365 is connected.</Alert> : m365Msg === "declined" ? <Alert>Admin consent wasn&apos;t granted, so Microsoft 365 isn&apos;t connected.</Alert> : m365Msg === "forbidden" ? <Alert>Only an organisation administrator can connect Microsoft 365.</Alert> : null}
       <SourceCard data={d.data} manage={manage} reload={d.reload} />
+      {d.data.source ? <SsoReadiness product={d.data.source.kind === "charitysuite" ? "CharitySuite" : "ChurchSuite"} /> : null}
       <Card>
         <CardHeader title="Microsoft 365" description="Uses the StewardSync app. A Global Administrator grants it access once." actions={m365 ? <Health health={m365.health} checked={m365.lastCheckedAt} error={m365.lastError} /> : null} />
         <CardBody className="space-y-4 text-sm">
@@ -190,6 +192,49 @@ function FeatureToggles({ kind, cloud, reload }: { kind: "m365" | "google"; clou
       {save.error ? <Alert>{save.error}</Alert> : null}
       <Button size="sm" pending={save.pending} onClick={() => save.run()}>Save features</Button>
     </div>
+  );
+}
+
+interface SsoRow { name: string; personId: string | null; sourceEmail: string | null; cloudEmail: string | null; provider: string | null; status: string }
+const SSO_LABEL: Record<string, { label: string; tone: "ok" | "warn" | "bad" | "neutral" }> = {
+  ready: { label: "Ready", tone: "ok" },
+  email_mismatch: { label: "Email differs", tone: "warn" },
+  no_cloud_account: { label: "No organisation account", tone: "neutral" },
+  not_linked: { label: "Not matched", tone: "neutral" },
+};
+
+/** Which source logins can switch to Microsoft or Google sign-in. */
+function SsoReadiness({ product }: { product: string }) {
+  const { org } = useOrg();
+  const [open, setOpen] = useState(false);
+  const r = useApi<{ summary: Record<string, number>; rows: SsoRow[] }>(open ? `/orgs/${org.id}/reports/sso-readiness` : null);
+  return (
+    <Card>
+      <CardHeader title={`${product} single sign-on readiness`} description={`${product} matches a Microsoft or Google sign-in to a login by email, and SSO is turned on per person in ${product} itself. People marked Ready have a login email that matches their organisation account.`} actions={<Button size="sm" onClick={() => (open ? r.reload() : setOpen(true))}>{open ? "Refresh" : "Show report"}</Button>} />
+      {open ? (
+        <CardBody className="space-y-3">
+          {r.error ? <Alert>{r.error.message}</Alert> : null}
+          {!r.data ? <Loading /> : r.data.rows.length === 0 ? <p className="text-sm text-muted">No {product} logins found yet. Run a sync first.</p> : (
+            <>
+              <p className="flex flex-wrap gap-2 text-sm">{Object.entries(r.data.summary).map(([k, n]) => <Badge key={k} tone={SSO_LABEL[k]?.tone ?? "neutral"}>{SSO_LABEL[k]?.label ?? k}: {n}</Badge>)}</p>
+              <Table>
+                <thead><tr><Th>Person</Th><Th>{product} login email</Th><Th>Organisation account</Th><Th>Status</Th></tr></thead>
+                <tbody>
+                  {r.data.rows.map((x, i) => (
+                    <tr key={i}>
+                      <Td>{x.personId ? <a className="text-brand hover:underline" href={`/orgs/${org.id}/people/${x.personId}`}>{x.name}</a> : x.name}</Td>
+                      <Td>{x.sourceEmail ?? "—"}</Td>
+                      <Td>{x.cloudEmail ?? "—"}</Td>
+                      <Td><Badge tone={SSO_LABEL[x.status]?.tone ?? "neutral"}>{SSO_LABEL[x.status]?.label ?? x.status}</Badge></Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            </>
+          )}
+        </CardBody>
+      ) : null}
+    </Card>
   );
 }
 

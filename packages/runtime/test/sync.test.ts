@@ -340,13 +340,25 @@ describe("retention and offboarding", () => {
     await owner.auditEvent.create({ data: { organisationId: orgId, actorType: "system", action: "new.event", result: "success", at: new Date(now.getTime() - 100 * DAY) } });
 
     const res = await applyRetention(app, orgId, now);
-    expect(res).toEqual({ runs: 1, auditEvents: 1 });
+    expect(res).toMatchObject({ runs: 1, auditEvents: 1 });
     const ids = (await owner.syncRun.findMany({ where: { organisationId: orgId } })).map((r) => r.id);
     expect(ids).not.toContain(done.id);
     expect(ids).toEqual(expect.arrayContaining([waiting.id, recent.id]));
     const actions = (await owner.auditEvent.findMany({ where: { organisationId: orgId } })).map((a) => a.action);
     expect(actions).not.toContain("old.event");
     expect(actions).toEqual(expect.arrayContaining(["new.event", "audit.purge"]));
+  });
+
+  it("removes cached records deleted at the source after 30 days", async () => {
+    await sync();
+    const now = new Date(Date.now() + 40 * DAY);
+    const recs = await owner.sourceRecord.findMany({ where: { organisationId: orgId }, take: 1 });
+    expect(recs).toHaveLength(1);
+    await owner.sourceRecord.update({ where: { id: recs[0]!.id }, data: { missingSince: new Date(now.getTime() - 31 * DAY) } });
+    const before = await owner.sourceRecord.count({ where: { organisationId: orgId } });
+    const res = await applyRetention(app, orgId, now);
+    expect(res.sourceRecords).toBe(1);
+    expect(await owner.sourceRecord.count({ where: { organisationId: orgId } })).toBe(before - 1);
   });
 
   it("keeps the audit log append-only outside the purge functions", async () => {

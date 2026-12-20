@@ -67,6 +67,8 @@ export async function schedulerTick(deps: { prisma: PrismaClient; redis: Redis; 
 
 /** Retention defaults (days). Organisations can change them in Settings. */
 export const RETENTION_DEFAULTS = { runDays: 365, auditDays: 2190 } as const;
+/** Days a record deleted at the source (or in the cloud) stays cached. */
+export const SOURCE_GONE_DAYS = 30;
 const FINISHED_RUNS = ["completed", "partial", "failed", "cancelled"] as const;
 
 export function retentionFor(raw: unknown): { runDays: number; auditDays: number } {
@@ -85,9 +87,16 @@ export async function applyRetention(prisma: PrismaClient, organisationId: strin
     const runs = await tx.syncRun.deleteMany({ where: { createdAt: { lt: runCutoff }, status: { in: [...FINISHED_RUNS] } } });
     await tx.approval.deleteMany({ where: { requestedAt: { lt: runCutoff }, status: { not: "pending" } } });
     await tx.credentialHandover.deleteMany({ where: { expiresAt: { lt: runCutoff } } });
+    // Records deleted at the source: keep them 30 days (so offboarding can
+    // finish and mistakes can be spotted), then remove the cached copy, and
+    // any person left with no source record and no cloud account.
+    const goneCutoff = new Date(now.getTime() - SOURCE_GONE_DAYS * 86400_000);
+    const gone = await tx.sourceRecord.deleteMany({ where: { missingSince: { lt: goneCutoff } } });
+    await tx.cloudIdentity.deleteMany({ where: { missingSince: { lt: goneCutoff } } });
+    const orphans = await tx.person.deleteMany({ where: { sourceRecords: { none: {} }, cloudIdentities: { none: {} }, createdAt: { lt: goneCutoff } } });
     const auditCutoff = new Date(now.getTime() - auditDays * 86400_000);
     const purged = await tx.$queryRaw<{ n: bigint }[]>`SELECT purge_audit_before(${organisationId}::uuid, ${auditCutoff}) AS n`;
-    return { runs: runs.count, auditEvents: Number(purged[0]?.n ?? 0) };
+    return { runs: runs.count, sourceRecords: gone.count, people: orphans.count, auditEvents: Number(purged[0]?.n ?? 0) };
   });
 }
 

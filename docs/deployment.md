@@ -14,6 +14,18 @@ On first start, Postgres runs `infra/postgres/init/01-roles.sh`, which creates t
 
 Note: the init script runs only when the `pgdata` volume is new. Changing `APP_DB_PASSWORD` later needs `ALTER ROLE stewardsync_app PASSWORD ...`.
 
+## Portal sign-in
+
+Sign-in is through OIDC only (see `.env.example` for setting up Microsoft and Google). Access is **invite-only**. To create an organisation and invite its first administrator:
+
+```sh
+docker compose run --rm -e MIGRATION_DATABASE_URL=postgresql://stewardsync_owner:$OWNER_DB_PASSWORD@postgres:5432/stewardsync \
+  api node dist/cli/create-organisation.js --name "Kidz Klub Brighton and Hove" --slug kidz-klub \
+  --admin-email admin@example.org --idp entra
+```
+
+The invite lasts 7 days. With Microsoft, the invite email must match the person's sign-in name (UPN). With Google, it must match their verified email.
+
 ## Updates
 
 ```sh

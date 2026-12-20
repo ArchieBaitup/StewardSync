@@ -46,6 +46,12 @@ services:
       DATABASE_URL: postgresql://stewardsync_app:${APP_DB_PASSWORD}@postgres:5432/stewardsync
       REDIS_URL: redis://redis:6379
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:3001}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+      OIDC_ENTRA_CLIENT_ID: ${OIDC_ENTRA_CLIENT_ID:-}
+      OIDC_ENTRA_CLIENT_SECRET: ${OIDC_ENTRA_CLIENT_SECRET:-}
+      OIDC_GOOGLE_CLIENT_ID: ${OIDC_GOOGLE_CLIENT_ID:-}
+      OIDC_GOOGLE_CLIENT_SECRET: ${OIDC_GOOGLE_CLIENT_SECRET:-}
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }

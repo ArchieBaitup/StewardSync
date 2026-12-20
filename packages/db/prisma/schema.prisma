@@ -36,6 +36,7 @@ model Organisation {
 
   roleAssignments RoleAssignment[]
   auditEvents     AuditEvent[]
+  invites         PortalInvite[]
 
   @@map("organisation")
 }
@@ -105,4 +106,23 @@ model AuditEvent {
 
   @@index([organisationId, at])
   @@map("audit_event")
+}
+
+/// Invite-only access: a portal user is created on first sign-in only if a
+/// valid invite matches the identity provider and verified email.
+model PortalInvite {
+  id             String       @id @default(uuid()) @db.Uuid
+  organisationId String       @map("organisation_id") @db.Uuid
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  idp            String
+  email          String // stored lower-case
+  role           Role
+  createdBy      String?      @map("created_by")
+  expiresAt      DateTime     @map("expires_at") @db.Timestamptz
+  acceptedAt     DateTime?    @map("accepted_at") @db.Timestamptz
+  acceptedBy     String?      @map("accepted_by") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([idp, email])
+  @@map("portal_invite")
 }

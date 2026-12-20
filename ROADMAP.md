@@ -10,7 +10,7 @@ Phases 3 to 7 together make up the **MVP** for Kidz Klub Brighton and Hove.
 |---|---|---|
 | 1. Research and feasibility | Official API review and feasibility matrix ([FEASIBILITY.md](docs/research/FEASIBILITY.md)) | ✅ Desk research done. Live checks pending. |
 | 2. Architecture | [ARCHITECTURE.md](ARCHITECTURE.md) | ✅ Agreed 2026-12-20 |
-| 3. Foundation | Monorepo, Docker Compose, Postgres with RLS, Prisma, NestJS API, Next.js shell, OIDC login, organisations, RBAC, audit log, CI | 🟡 Slice 1 done (monorepo, RLS, RBAC, audit, API, Compose, CI). Next: OIDC login, then the Next.js portal shell. |
+| 3. Foundation | Monorepo, Docker Compose, Postgres with RLS, Prisma, NestJS API, Next.js shell, OIDC login, organisations, RBAC, audit log, CI | 🟡 Slice 1 merged (RLS, RBAC, audit, API, Compose, CI). Slice 2: OIDC sign-in (Microsoft, Google), invites, sessions, CSRF. Next: the Next.js portal shell. |
 | 4. Source connector | CharitySuite and ChurchSuite connection wizard, connection test, contacts, users, tags, memberships, normalisation, rate limiting | ⬜ |
 | 5. Microsoft 365 (read and match) | Tenant consent, users, groups and SKUs read, **identity-matching centre**, people directory | ⬜ |
 | 6. Engine and rules | Reconciliation pipeline, rule builder (tags to create account, group, licence, alias), dry run, approvals, mass-change protection, scheduler, manual runs, M365 writes | ⬜ |
@@ -42,6 +42,8 @@ This runs alongside the build. Every document must match what's actually built, 
 
 - 2026-12-20: Phase 3 slice 1. Postgres RLS tenant isolation, RBAC roles and guard, append-only audit log, NestJS API (health, me, organisation), Docker Compose stack verified end to end, CI workflow. 18 integration tests and 6 unit tests.
 
+- 2026-12-20: Phase 3 slice 2. OIDC sign-in with PKCE, invite-only access, sessions and logout, an Origin-based CSRF check, and a `create-organisation` operator command. 36 API tests.
+
 ## Outstanding work and blockers
 
 | Item | Blocks | Owner |
@@ -51,6 +53,7 @@ This runs alongside the build. Every document must match what's actually built, 
 | Google Workspace test domain and edition | Phase 7 | Archie |
 | Sample user `ical_url` from CharitySuite to inspect | Calendar design | Archie |
 | Hosting choice (UK VPS provider) and a domain name | First deployment | Archie |
+| Entra app registration (multi-tenant) and Google OAuth client for portal sign-in | First real sign-in | Archie (I can write the step-by-step) |
 
 ## Open questions
 
